@@ -14,6 +14,7 @@ import 'order_alerts.dart';
 import 'payment_history.dart';
 import 'products.dart';
 import 'push_notifications.dart';
+import 'users.dart';
 
 class RestaurantPage extends StatefulWidget {
   const RestaurantPage({super.key});
@@ -31,6 +32,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   final password = TextEditingController();
   List<Map<String, dynamic>> tables = [];
   String? role;
+  String loginProfile = 'waiter';
   String? error;
   bool busy = false;
   bool restoring = true;
@@ -108,7 +110,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       ..popUntil((route) => route.isFirst)
       ..push<void>(
         MaterialPageRoute(
-          builder: (_) => AlertDetailPage(api: api, type: type, id: id),
+          builder: (_) => AlertDetailPage(api: api, type: type, id: id, role: role),
         ),
       );
   }
@@ -116,7 +118,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
   Future<void> login() async {
     final result = await api.request(
       '/staff/login',
-      body: {'username': username.text, 'password': password.text},
+      body: {
+        'username': username.text,
+        'password': password.text,
+        'profile': loginProfile,
+      },
     );
     if (!mounted) return;
     final token = result['session'] as String;
@@ -272,7 +278,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
                         builder: (_) =>
-                            OrdersPage(api: api, staff: true, table: label),
+                            OrdersPage(api: api, staff: true, table: label, role: role),
                       ),
                     ),
                     child: const Text('Ver pedidos'),
@@ -356,101 +362,129 @@ class _RestaurantPageState extends State<RestaurantPage> {
               ),
               ...tables.map(tableTile),
             ] else if (role != null) ...[
-              const SectionHeading('Servicio'),
-              Card(
-                child: ListTile(
-                  leading: const _TileIcon(Icons.table_restaurant_outlined),
-                  title: const Text('Mesas'),
-                  subtitle: Text(
-                    '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: busy ? null : startTables,
-                ),
-              ),
-              Card(
-                color: billCount > 0
-                    ? Theme.of(context).colorScheme.primaryContainer
-                    : null,
-                child: ListTile(
-                  leading: const _TileIcon(
-                    Icons.account_balance_wallet_outlined,
-                  ),
-                  title: const Text('Cuentas'),
-                  subtitle: Text(
-                    billCount == 0
-                        ? 'Ninguna mesa pide la cuenta'
-                        : billCount == 1
-                        ? '1 mesa pide la cuenta'
-                        : '$billCount mesas piden la cuenta',
-                  ),
-                  trailing: billCount > 0
-                      ? Badge(label: Text('$billCount'))
-                      : const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          OrdersPage(api: api, staff: true, account: true),
-                    ),
-                  ),
-                ),
-              ),
-              Card(
-                child: ListTile(
-                  leading: const _TileIcon(Icons.receipt_long_outlined),
-                  title: const Text('Pedidos'),
-                  subtitle: const Text('Preparar, entregar y atender llamados'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => OrdersPage(api: api, staff: true),
-                    ),
-                  ),
-                ),
-              ),
-              if (role == 'admin') ...[
-                const SizedBox(height: 14),
-                const SectionHeading('Administración'),
+              SectionHeading(switch (role!) {
+                'admin' => 'Panel de administración',
+                'kitchen' => 'Panel de cocina',
+                'cashier' => 'Panel de caja',
+                _ => 'Panel de garzón',
+              }),
+              if (role == 'admin' || role == 'waiter')
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.history),
-                    title: const Text('Historial de boletas'),
+                    leading: const _TileIcon(Icons.table_restaurant_outlined),
+                    title: const Text('Mesas'),
+                    subtitle: Text(
+                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+                    ),
                     trailing: const Icon(Icons.chevron_right),
+                    onTap: busy ? null : startTables,
+                  ),
+                ),
+              if (role == 'admin' || role == 'waiter' || role == 'cashier')
+                Card(
+                  color: billCount > 0
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                  child: ListTile(
+                    leading: const _TileIcon(
+                      Icons.account_balance_wallet_outlined,
+                    ),
+                    title: const Text('Cuentas'),
+                    subtitle: Text(
+                      billCount == 0
+                          ? 'Ninguna mesa pide la cuenta'
+                          : billCount == 1
+                          ? '1 mesa pide la cuenta'
+                          : '$billCount mesas piden la cuenta',
+                    ),
+                    trailing: billCount > 0
+                        ? Badge(label: Text('$billCount'))
+                        : const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (_) => PaymentHistoryPage(api: api),
+                        builder: (_) =>
+                          OrdersPage(api: api, staff: true, account: true, role: role),
                       ),
                     ),
                   ),
                 ),
+              if (role == 'admin' || role == 'waiter' || role == 'kitchen')
                 Card(
                   child: ListTile(
-                    leading: const _TileIcon(Icons.restaurant_menu),
-                    title: const Text('Platos'),
+                    leading: const _TileIcon(Icons.receipt_long_outlined),
+                    title: const Text('Pedidos'),
+                    subtitle: Text(switch (role!) {
+                      'kitchen' => 'Nuevos pedidos y preparación',
+                      'waiter' => 'Entregas y asistencia en mesas',
+                      _ => 'Pedidos y servicio completo',
+                    }),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: busy
-                        ? null
-                        : () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => ProductsPage(api: api),
-                            ),
-                          ),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                      builder: (_) => OrdersPage(api: api, staff: true, role: role),
+                      ),
+                    ),
                   ),
                 ),
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(Icons.local_offer_outlined),
-                    title: const Text('Códigos de descuento'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: busy
-                        ? null
-                        : () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => DiscountsPage(api: api),
-                            ),
-                          ),
+              if (role == 'admin' || role == 'cashier') ...[
+                const SizedBox(height: 14),
+                if (role == 'admin') const SectionHeading('Administración'),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.manage_accounts),
+                      title: const Text('Usuarios y perfiles'),
+                      subtitle: const Text(
+                        'Crear accesos para cocina, garzón y caja',
+                      ),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => UsersPage(api: api)),
+                      ),
+                    ),
                   ),
-                ),
+                if (role == 'admin' || role == 'cashier')
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.history),
+                      title: const Text('Historial de boletas'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => PaymentHistoryPage(api: api),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.restaurant_menu),
+                      title: const Text('Platos'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy
+                          ? null
+                          : () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => ProductsPage(api: api),
+                              ),
+                            ),
+                    ),
+                  ),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.local_offer_outlined),
+                      title: const Text('Códigos de descuento'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy
+                          ? null
+                          : () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => DiscountsPage(api: api),
+                              ),
+                            ),
+                    ),
+                  ),
               ],
             ] else if (!restoring && api.session != null) ...[
               FilledButton(
@@ -462,7 +496,34 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 child: const Text('Cerrar sesión'),
               ),
             ] else if (!restoring) ...[
-              const SectionHeading('Acceso del personal'),
+              const SectionHeading('Elige tu perfil'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final item in const [
+                    ('admin', 'Administrador', Icons.admin_panel_settings),
+                    ('kitchen', 'Cocina', Icons.soup_kitchen),
+                    ('waiter', 'Garzón', Icons.room_service),
+                    ('cashier', 'Caja', Icons.point_of_sale),
+                  ])
+                    ChoiceChip(
+                      avatar: Icon(item.$3, size: 18),
+                      label: Text(item.$2),
+                      selected: loginProfile == item.$1,
+                      onSelected: busy
+                          ? null
+                          : (_) => setState(() => loginProfile = item.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SectionHeading(switch (loginProfile) {
+                'admin' => 'Ingreso de administración',
+                'kitchen' => 'Ingreso de cocina',
+                'cashier' => 'Ingreso de caja',
+                _ => 'Ingreso de garzón',
+              }),
               AutofillGroup(
                 child: Column(
                   children: [

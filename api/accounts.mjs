@@ -4,8 +4,8 @@ import { passwordHash } from './security.mjs';
 
 const [action, username, role] = process.argv.slice(2);
 if (!['create', 'reset', 'disable'].includes(action) || !/^[a-z0-9_.-]{3,64}$/.test(username ?? '') ||
-    (action === 'create' && !['staff', 'admin'].includes(role)) || !process.env.DATABASE_URL) {
-  console.error('Uso: node accounts.mjs create usuario staff|admin, reset usuario o disable usuario.');
+    (action === 'create' && !['admin', 'kitchen', 'waiter', 'cashier'].includes(role)) || !process.env.DATABASE_URL) {
+  console.error('Uso: node accounts.mjs create usuario admin|kitchen|waiter|cashier, reset usuario o disable usuario.');
   process.exit(1);
 }
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { digest, token, verifyPassword } from './security.mjs';
+import { digest, token, verifyPassword, passwordHash } from './security.mjs';
 import { advanceOrder, confirmOrder, listOrders } from './orders.mjs';
 import { canAttempt } from './login-limit.mjs';
 import { serveWeb } from './web-files.mjs';
@@ -115,12 +115,44 @@ async function route(request, response) {
     await database.query('INSERT INTO push_subscriptions (endpoint, subscription, audience, session_hash) VALUES ($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET subscription=$2,audience=$3,session_hash=$4', [subscription.endpoint, subscription, audience, sessionHash]);
     return { ok: true };
   }
+  if (path === '/admin/users' || /^\/admin\/users\/[a-z0-9_.-]{3,64}\/(reset|disable)$/.test(path)) {
+    const { role } = await staffAccount(request);
+    if (role !== 'admin') throw new ApiError(403, 'Solo administración puede gestionar usuarios.');
+    if (method === 'GET' && path === '/admin/users') {
+      const { rows } = await database.query('SELECT username, role, enabled FROM staff ORDER BY role, username');
+      return { users: rows };
+    }
+    if (method === 'POST' && path === '/admin/users') {
+      const { username, role: newRole } = await readBody(request);
+      if (typeof username !== 'string' || !/^[a-z0-9_.-]{3,64}$/.test(username) || !['admin','kitchen','waiter','cashier'].includes(newRole)) throw new ApiError(400, 'Revisa el usuario y el perfil.');
+      const password = randomBytes(18).toString('base64url');
+      try {
+        await database.query('INSERT INTO staff (username,password_hash,role) VALUES ($1,$2,$3)', [username, passwordHash(password), newRole]);
+      } catch (error) {
+        if (error.code === '23505') throw new ApiError(409, 'Ese usuario ya existe.');
+        throw error;
+      }
+      return { username, role: newRole, password };
+    }
+    const match = /^\/admin\/users\/([a-z0-9_.-]{3,64})\/(reset|disable)$/.exec(path);
+    if (method === 'POST' && match) {
+      const [, username, action] = match;
+      if (username === 'admin') throw new ApiError(400, 'No puedes desactivar la cuenta principal.');
+      const password = action === 'reset' ? randomBytes(18).toString('base64url') : null;
+      const result = action === 'reset'
+        ? await database.query('UPDATE staff SET password_hash=$2, enabled=true WHERE username=$1', [username, passwordHash(password)])
+        : await database.query('UPDATE staff SET enabled=false WHERE username=$1', [username]);
+      if (!result.rowCount) throw new ApiError(404, 'No encontramos ese usuario.');
+      await database.query('DELETE FROM staff_sessions WHERE username=$1', [username]);
+      return { username, password };
+    }
+  }
   if (method === 'GET' && path === '/healthz') {
     await database.query('SELECT 1 FROM staff LIMIT 1');
     return { ok: true };
   }
   if (method === 'POST' && path === '/staff/login') {
-    const { username, password } = await readBody(request);
+    const { username, password, profile } = await readBody(request);
     if (typeof username !== 'string' || username.trim().length > 64 ||
         typeof password !== 'string' || password.length > 256) {
       throw new ApiError(400, 'Ingresa usuario y contraseña.');
@@ -129,6 +161,10 @@ async function route(request, response) {
     if (!markSuccess) throw new ApiError(429, 'Demasiados intentos. Espera unos minutos e intenta de nuevo.');
     const { rows } = await database.query('SELECT * FROM staff WHERE username = $1 AND enabled', [username.trim()]);
     const account = rows[0];
+    const role = account?.role === 'staff' ? 'waiter' : account?.role;
+    if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role) || profile !== role) {
+      throw new ApiError(403, 'El perfil elegido no corresponde a esta cuenta.');
+    }
     if (!verifyPassword(password, account?.password_hash)) {
       throw new ApiError(401, 'Usuario o contraseña incorrectos.');
     }
@@ -140,7 +176,7 @@ async function route(request, response) {
     );
     if (!rowCount) throw new ApiError(401, 'La cuenta cambió. Inicia sesión nuevamente.');
     markSuccess();
-    return { session, role: account.role };
+    return { session, role };
   }
   if (method === 'POST' && path === '/guest/session') {
     const { qrToken, tableToken } = await readBody(request);
@@ -219,7 +255,7 @@ async function route(request, response) {
   const staffActionRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(attend|review|reopen|pay)$/i.exec(path);
   if (method === 'GET' && path === '/admin/payment-history') {
     const { role } = await staffAccount(request);
-    if (role !== 'admin') throw new ApiError(403, 'Solo el encargado puede hacer esto.');
+    if (!['admin', 'cashier'].includes(role)) throw new ApiError(403, 'Solo caja o administración puede ver pagos.');
     const before = url.searchParams.get('before');
     if (before !== null && !uuidPattern.test(before)) throw new ApiError(400, 'Página de historial inválida.');
     const pageSize = 30;
@@ -234,7 +270,8 @@ async function route(request, response) {
   }
   const paymentRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/payment$/i.exec(path);
   if (method === 'GET' && paymentRoute) {
-    await staffAccount(request);
+    const { role } = await staffAccount(request);
+    if (!['admin', 'cashier'].includes(role)) throw new ApiError(403, 'Solo caja o administrador puede ver pagos.');
     const { rows } = await database.query(
       `SELECT label, bill_total::float8 AS total, bill_method AS method, paid_at AS "paidAt",
         paid_by AS "paidBy", discount_code AS code, discount_percent AS percent
@@ -246,8 +283,10 @@ async function route(request, response) {
     return { payment: rows[0], orders };
   }
   if (method === 'POST' && staffActionRoute) {
-    const { username } = await staffAccount(request);
+    const { username, role } = await staffAccount(request);
     const [, visitId, action] = staffActionRoute;
+    const allowed = ({ attend: ['admin', 'waiter'], review: ['admin', 'waiter'], reopen: ['admin', 'cashier'], pay: ['admin', 'cashier'] })[action.toLowerCase()];
+    if (!allowed.includes(role)) throw new ApiError(403, 'Tu perfil no puede realizar esta acción.');
     const payment = await staffVisitAction(database, visitId, action.toLowerCase(), await readBody(request), username);
     if (payment) notifyStaff('payment_confirmed', payment);
     if (action.toLowerCase() === 'pay') publishClose(visitId);
@@ -293,8 +332,10 @@ async function route(request, response) {
   }
   const orderAction = /^\/staff\/orders\/([1-9][0-9]{0,8})\/advance$/.exec(path);
   if (method === 'POST' && orderAction) {
-    await staffAccount(request);
+    const { role } = await staffAccount(request);
     const { status } = await readBody(request);
+    const allowed = role === 'admin' || (role === 'kitchen' && ['received', 'preparing'].includes(status)) || (role === 'waiter' && status === 'ready');
+    if (!allowed) throw new ApiError(403, 'Tu perfil no puede cambiar este estado del pedido.');
     const result = await advanceOrder(database, orderAction[1], status);
     notifyOrders(result.visitId);
     if (result.status === 'ready' && result.guestSessionHash) {
@@ -340,8 +381,10 @@ async function route(request, response) {
   }
   const visitAction = /^\/staff\/tables\/([1-9][0-9]{0,8})\/(open|close)$/.exec(path);
   if (method === 'POST' && visitAction) {
-    await staffAccount(request);
+    const { role } = await staffAccount(request);
     const [, tableId, action] = visitAction;
+    if (action === 'open' && !['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administrador puede abrir mesas.');
+    if (action === 'close' && !['admin', 'cashier'].includes(role)) throw new ApiError(403, 'Solo caja o administrador puede cerrar mesas.');
     if (action === 'close') {
       const { visitId } = await readBody(request);
       if (typeof visitId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(visitId)) {

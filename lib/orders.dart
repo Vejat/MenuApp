@@ -41,6 +41,7 @@ class OrdersPage extends StatefulWidget {
     this.account = false,
     this.embedded = false,
     this.table,
+    this.role,
   });
 
   final Api api;
@@ -48,6 +49,7 @@ class OrdersPage extends StatefulWidget {
   final bool account;
   final bool embedded;
   final String? table;
+  final String? role;
 
   @override
   State<OrdersPage> createState() => _OrdersPageState();
@@ -332,6 +334,7 @@ class _OrdersPageState extends State<OrdersPage> {
         updates: updates,
         initialOrder: order,
         staff: widget.staff,
+        role: widget.role,
       ),
     ),
   );
@@ -380,12 +383,14 @@ class AlertDetailPage extends StatefulWidget {
     required this.type,
     required this.id,
     this.staff = true,
+    this.role,
   });
 
   final Api api;
   final String type;
   final String id;
   final bool staff;
+  final String? role;
 
   @override
   State<AlertDetailPage> createState() => _AlertDetailPageState();
@@ -434,6 +439,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
               updates: updates,
               initialOrder: order,
               staff: widget.staff,
+              role: widget.role,
               modal: false,
             );
     }
@@ -545,6 +551,7 @@ class _OrderDetail extends StatefulWidget {
     required this.updates,
     required this.initialOrder,
     required this.staff,
+    this.role,
     this.modal = true,
   });
 
@@ -552,6 +559,7 @@ class _OrderDetail extends StatefulWidget {
   final Stream<Map<String, dynamic>> updates;
   final Map<String, dynamic> initialOrder;
   final bool staff;
+  final String? role;
   final bool modal;
 
   @override
@@ -609,6 +617,9 @@ class _OrderDetailState extends State<_OrderDetail> {
         'Marcar entregado',
         null,
       ][step];
+      final canAdvance = widget.role == null || widget.role == 'admin' ||
+          (widget.role == 'kitchen' && step < 2) ||
+          (widget.role == 'waiter' && step == 2);
       final theme = Theme.of(context);
       return SafeArea(
         top: false,
@@ -664,7 +675,7 @@ class _OrderDetailState extends State<_OrderDetail> {
             ),
             if (error != null)
               Text(error!, style: TextStyle(color: theme.colorScheme.error)),
-            if (widget.staff && action != null) ...[
+            if (widget.staff && canAdvance && action != null) ...[
               const SizedBox(height: 16),
               FilledButton(
                 style: FilledButton.styleFrom(

@@ -13,10 +13,11 @@ await database.connect();
 try {
   await database.query('BEGIN');
   await database.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
+  await database.query(await readFile(new URL('./demo-menu.sql', import.meta.url), 'utf8'));
   for (const [username, password] of users) {
     await database.query(
       'INSERT INTO staff (username, password_hash, role) VALUES ($1, $2, $3) ON CONFLICT (username) DO NOTHING',
-      [username, passwordHash(password), username],
+      [username, passwordHash(password), username === 'staff' ? 'waiter' : username],
     );
   }
   await database.query('COMMIT');

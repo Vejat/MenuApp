@@ -1,14 +1,15 @@
 {
-    "name": "menu_app",
-    "short_name": "menu_app",
+    "name": "MenuApp Restaurante",
+    "short_name": "MenuApp",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#10251E",
+    "theme_color": "#10251E",
+    "description": "Carta y gestión de restaurante.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
+        {"src":"icons/menuapp.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"},
         {
             "src": "icons/Icon-192.png",
             "sizes": "192x192",

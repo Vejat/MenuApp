@@ -1,8 +1,11 @@
 CREATE TABLE IF NOT EXISTS staff (
   username text PRIMARY KEY,
   password_hash text NOT NULL,
-  role text NOT NULL CHECK (role IN ('staff', 'admin'))
+  role text NOT NULL DEFAULT 'waiter'
 );
+ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
+UPDATE staff SET role = 'waiter' WHERE role = 'staff';
+ALTER TABLE staff ADD CONSTRAINT staff_role_check CHECK (role IN ('admin', 'kitchen', 'waiter', 'cashier'));
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
 CREATE TABLE IF NOT EXISTS dining_tables (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

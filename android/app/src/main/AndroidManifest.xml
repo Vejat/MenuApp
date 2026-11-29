@@ -4,9 +4,9 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <application
         android:allowBackup="false"
-        android:label="menu_app"
+        android:label="MenuApp"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@drawable/ic_menuapp_mark">
         <activity
             android:name=".MainActivity"
             android:exported="true"

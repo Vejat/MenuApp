@@ -66,23 +66,6 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script>
-    (() => {
-      const installed = window.matchMedia('(display-mode: standalone)').matches ||
-        window.navigator.standalone === true;
-      const url = new URL(window.location.href);
-      const guestEntry = url.searchParams.has('visita') || url.searchParams.has('mesa');
-      const staffEntry = url.searchParams.get('personal_app') === '1' ||
-        (url.searchParams.has('alert') && url.searchParams.has('id'));
-      document.querySelector('link[rel="manifest"]').href = staffEntry
-        ? '/manifest.json'
-        : '/manifest-guest.json';
-      if (installed && !guestEntry && !staffEntry && url.searchParams.get('cliente') !== '1') {
-        url.searchParams.set('cliente', '1');
-        window.history.replaceState(null, '', url);
-      }
-    })();
-  </script>
   <script src="flutter_bootstrap.js" async></script>
   <script src="push.js"></script>
 </body>

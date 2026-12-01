@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'staff_alerts_stub.dart'
+    if (dart.library.js_interop) 'staff_alerts_web.dart' as web_alerts;
 
 class OrderAlerts {
   static const _channel = MethodChannel('menuapp/orders');
@@ -34,13 +36,15 @@ class OrderAlerts {
 
   void start(Api api) {
     final session = api.session;
-    if (kIsWeb ||
-        defaultTargetPlatform != TargetPlatform.android ||
-        session == null ||
-        _session != null) {
+    if (session == null || _session == session) {
       return;
     }
     _session = session;
+    if (kIsWeb) {
+      web_alerts.startStaffAlerts(api);
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     unawaited(_listen(api, session));
   }
 
@@ -57,6 +61,7 @@ class OrderAlerts {
   }
 
   void stop() {
+    web_alerts.stopStaffAlerts();
     _session = null;
     final subscription = _subscription;
     _subscription = null;

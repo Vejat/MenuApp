@@ -4,11 +4,9 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'kitchen_display.dart';
+import 'night_theme.dart';
 import 'push_notifications.dart';
 
-const _prepColors = Color(0xffd9fa77);
-const _queueBackground = Color(0xff151814);
-const _queueSurface = Color(0xff222720);
 
 class KitchenPage extends StatefulWidget {
   const KitchenPage({super.key, required this.api});
@@ -381,37 +379,12 @@ class _KitchenPageState extends State<KitchenPage> {
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(context);
-    final dark = base.copyWith(
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: _queueBackground,
-      colorScheme: const ColorScheme.dark(
-        primary: _prepColors,
-        onPrimary: Color(0xff17200b),
-        secondary: Color(0xffa9c0a1),
-        surface: _queueSurface,
-        onSurface: Color(0xfff4f7ef),
-        surfaceContainerHighest: Color(0xff343c32),
-        outline: Color(0xff84907d),
-        error: Color(0xffffb4a9),
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: Color(0xff1b2019),
-        foregroundColor: Color(0xfff4f7ef),
-        elevation: 0,
-      ),
-      cardTheme: const CardThemeData(
-        color: _queueSurface,
-        margin: EdgeInsets.zero,
-      ),
-    );
-    return Theme(
-      data: dark,
-      child: Scaffold(
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
         appBar: AppBar(
           title: const Row(
             children: [
-              Icon(Icons.soup_kitchen, color: _prepColors),
+              Icon(Icons.soup_kitchen),
               SizedBox(width: 12),
               Text(
                 'COCINA',
@@ -494,7 +467,7 @@ class _KitchenPageState extends State<KitchenPage> {
                     _statusBar(cooking.length, ready.length),
                     if (actionError != null)
                       Card(
-                        color: dark.colorScheme.errorContainer,
+                        color: colors.errorContainer,
                         child: ListTile(
                           leading: const Icon(Icons.error_outline),
                           title: Text(actionError!),
@@ -529,7 +502,6 @@ class _KitchenPageState extends State<KitchenPage> {
             );
           },
         ),
-      ),
     );
   }
 
@@ -548,8 +520,8 @@ class _KitchenPageState extends State<KitchenPage> {
               Container(
                 width: 10,
                 height: 10,
-                decoration: const BoxDecoration(
-                  color: _prepColors,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -561,10 +533,10 @@ class _KitchenPageState extends State<KitchenPage> {
               const SizedBox(width: 16),
               Text(
                 '$cooking por preparar',
-                style: const TextStyle(fontSize: 16),
+                style: TextStyle(fontSize: 16),
               ),
               const SizedBox(width: 14),
-              Text('$ready por retirar', style: const TextStyle(fontSize: 16)),
+              Text('$ready por retirar', style: TextStyle(fontSize: 16)),
             ],
           ),
           Row(
@@ -628,7 +600,7 @@ class _KitchenPageState extends State<KitchenPage> {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   letterSpacing: .8,
                   fontWeight: FontWeight.w900,
@@ -645,7 +617,7 @@ class _KitchenPageState extends State<KitchenPage> {
             padding: const EdgeInsets.all(20),
             child: Text(
               empty,
-              style: const TextStyle(fontSize: 16, color: Color(0xffc0c9b9)),
+              style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
         )
@@ -656,7 +628,7 @@ class _KitchenPageState extends State<KitchenPage> {
 
   Widget _countBadge(int count) => DecoratedBox(
     decoration: BoxDecoration(
-      color: count > 0 ? _prepColors : const Color(0xff394137),
+      color: count > 0 ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(18),
     ),
     child: Padding(
@@ -664,7 +636,7 @@ class _KitchenPageState extends State<KitchenPage> {
       child: Text(
         '$count',
         style: TextStyle(
-          color: count > 0 ? const Color(0xff17200b) : Colors.white,
+          color: count > 0 ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.onSurface,
           fontWeight: FontWeight.w900,
           fontSize: 16,
         ),
@@ -686,7 +658,7 @@ class _KitchenPageState extends State<KitchenPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: overdue ? const Color(0xffffb86b) : const Color(0xff424b3f),
+          color: overdue ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.outlineVariant,
           width: overdue ? 2 : 1,
         ),
       ),
@@ -704,7 +676,7 @@ class _KitchenPageState extends State<KitchenPage> {
                     children: [
                       Text(
                         '#$id',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.w900,
                           height: 1,
@@ -715,8 +687,8 @@ class _KitchenPageState extends State<KitchenPage> {
                         '${received ? 'EN COLA' : 'PREPARANDO'} · ${elapsedLabel(age)}',
                         style: TextStyle(
                           color: overdue
-                              ? const Color(0xffffbd73)
-                              : _prepColors,
+                              ? Theme.of(context).colorScheme.warning
+                              : Theme.of(context).colorScheme.primary,
                           fontWeight: FontWeight.w800,
                           fontSize: 15,
                         ),
@@ -729,7 +701,7 @@ class _KitchenPageState extends State<KitchenPage> {
                   children: [
                     Text(
                       order['table'] as String,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
@@ -738,13 +710,13 @@ class _KitchenPageState extends State<KitchenPage> {
                       MaterialLocalizations.of(context).formatTimeOfDay(
                         TimeOfDay.fromDateTime(timeValue(order['createdAt'])),
                       ),
-                      style: const TextStyle(color: Color(0xffc0c9b9)),
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                     if (preparingSince != null)
                       Text(
                         'En fuego ${elapsedLabel(preparingSince)}',
-                        style: const TextStyle(
-                          color: Color(0xffc0c9b9),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                           fontSize: 12,
                         ),
                       ),
@@ -758,8 +730,8 @@ class _KitchenPageState extends State<KitchenPage> {
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(64),
-                backgroundColor: _prepColors,
-                foregroundColor: const Color(0xff17200b),
+                backgroundColor: Theme.of(context).colorScheme.primary,
+                foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 textStyle: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
@@ -800,10 +772,10 @@ class _KitchenPageState extends State<KitchenPage> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: attention ? const Color(0xff3b3525) : const Color(0xff2b3129),
+        color: attention ? Theme.of(context).colorScheme.secondaryContainer : Theme.of(context).colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(10),
         border: attention
-            ? Border.all(color: const Color(0xffffc65c), width: 1.5)
+            ? Border.all(color: Theme.of(context).colorScheme.warning, width: 1.5)
             : null,
       ),
       child: Column(
@@ -811,7 +783,7 @@ class _KitchenPageState extends State<KitchenPage> {
         children: [
           Text(
             '${line['quantity']} × ${line['name']}',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 21,
               height: 1.15,
               fontWeight: FontWeight.w800,
@@ -821,8 +793,8 @@ class _KitchenPageState extends State<KitchenPage> {
             const SizedBox(height: 6),
             Text(
               'PREPARACIÓN · $notes',
-              style: const TextStyle(
-                color: Color(0xffffd783),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.warning,
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
               ),
@@ -832,8 +804,8 @@ class _KitchenPageState extends State<KitchenPage> {
             const SizedBox(height: 5),
             Text(
               'ALÉRGENOS INFORMADOS · $allergens',
-              style: const TextStyle(
-                color: Color(0xffffa89d),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
               ),
@@ -854,7 +826,7 @@ class _KitchenPageState extends State<KitchenPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: waiting ? const Color(0xffffbd73) : _prepColors,
+          color: waiting ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.primary,
           width: 1.5,
         ),
       ),
@@ -865,16 +837,16 @@ class _KitchenPageState extends State<KitchenPage> {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.room_service_outlined,
-                  color: _prepColors,
+                  color: Theme.of(context).colorScheme.primary,
                   size: 28,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     '#$id · ${order['table']}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w900,
                     ),
@@ -883,7 +855,7 @@ class _KitchenPageState extends State<KitchenPage> {
                 Text(
                   waiting ? 'RETIRO ATRASADO' : 'LISTO',
                   style: TextStyle(
-                    color: waiting ? const Color(0xffffbd73) : _prepColors,
+                    color: waiting ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -894,8 +866,8 @@ class _KitchenPageState extends State<KitchenPage> {
               'Esperando retiro ${elapsedLabel(since)}',
               style: TextStyle(
                 color: waiting
-                    ? const Color(0xffffbd73)
-                    : const Color(0xffc0c9b9),
+                    ? Theme.of(context).colorScheme.warning
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
                 fontSize: 15,
                 fontWeight: waiting ? FontWeight.w800 : FontWeight.normal,
               ),
@@ -905,7 +877,7 @@ class _KitchenPageState extends State<KitchenPage> {
                 in (order['lines'] as List).cast<Map<String, dynamic>>())
               Text(
                 '${line['quantity']} × ${line['name']}',
-                style: const TextStyle(fontSize: 16),
+                style: TextStyle(fontSize: 16),
               ),
             if (canUndo)
               Align(
@@ -973,13 +945,13 @@ class _KitchenPageState extends State<KitchenPage> {
                     height: 58,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: _prepColors,
+                      color: Theme.of(context).colorScheme.primary,
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
                       '×${item.value['quantity']}',
-                      style: const TextStyle(
-                        color: Color(0xff17200b),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onPrimary,
                         fontSize: 22,
                         fontWeight: FontWeight.w900,
                       ),
@@ -992,28 +964,28 @@ class _KitchenPageState extends State<KitchenPage> {
                       children: [
                         Text(
                           item.key.substring(item.key.indexOf(':') + 1),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 19,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                         Text(
                           'Pedidos ${((item.value['orders'] as Set<int>).toList()..sort()).map((id) => '#$id').join(', ')}',
-                          style: const TextStyle(color: Color(0xffc0c9b9)),
+                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                         ),
                         if ((item.value['kitchenNotes'] as String).isNotEmpty)
                           Text(
                             'PREPARACIÓN · ${item.value['kitchenNotes']}',
-                            style: const TextStyle(
-                              color: Color(0xffffd783),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.warning,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
                         if ((item.value['allergens'] as String).isNotEmpty)
                           Text(
                             'ALÉRGENOS INFORMADOS · ${item.value['allergens']}',
-                            style: const TextStyle(
-                              color: Color(0xffffa89d),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -1036,7 +1008,7 @@ class _KitchenPageState extends State<KitchenPage> {
   }
 
   Widget _helpLane(List<Map<String, dynamic>> calls) => Card(
-    color: const Color(0xff41331f),
+    color: Theme.of(context).colorScheme.warning.withValues(alpha: .18),
     child: Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -1044,8 +1016,8 @@ class _KitchenPageState extends State<KitchenPage> {
         children: [
           Text(
             'AVISOS DE APOYO · ${calls.length}',
-            style: const TextStyle(
-              color: Color(0xffffd783),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.warning,
               fontWeight: FontWeight.w900,
               letterSpacing: .7,
             ),
@@ -1056,7 +1028,7 @@ class _KitchenPageState extends State<KitchenPage> {
               contentPadding: EdgeInsets.zero,
               title: Text(
                 _reason(call['reason'] as String),
-                style: const TextStyle(fontWeight: FontWeight.w800),
+                style: TextStyle(fontWeight: FontWeight.w800),
               ),
               subtitle: Text(
                 [

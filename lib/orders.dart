@@ -410,6 +410,9 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   late final kitchenCall = widget.api.request(
     '/staff/kitchen/help/${widget.id}',
   );
+  late final stockout = widget.api.request(
+    '/staff/kitchen/stockouts/${widget.id}',
+  );
   bool attendingCall = false;
   bool attendedCall = false;
 
@@ -422,12 +425,32 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
       'bill_requested' => 'Cuenta de la mesa',
       'waiter_called' => 'Llamada al mesero',
       'kitchen_help' => 'Aviso de cocina',
+      'product_unavailable' => 'Producto agotado',
       _ => 'Pago confirmado',
     };
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ScreenColumn(
-        child: widget.type == 'payment_confirmed'
+        child: widget.type == 'product_unavailable'
+            ? FutureBuilder<Map<String, dynamic>>(
+                future: stockout,
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) return message(apiMessage(snapshot.error));
+                  final product = snapshot.data?['product'] as Map<String, dynamic>?;
+                  if (product == null) return const Center(child: CircularProgressIndicator());
+                  return ListView(padding: const EdgeInsets.all(20), children: [
+                    Card(child: ListTile(
+                      leading: Icon(Icons.inventory_2_outlined, color: Theme.of(context).colorScheme.error),
+                      title: Text(product['name'] as String, style: Theme.of(context).textTheme.titleLarge),
+                      subtitle: Text('${product['category']} · ${product['available'] == true ? 'Disponible nuevamente' : 'Agotado'}'),
+                    )),
+                    Text(widget.role == 'waiter'
+                        ? 'Informa al cliente y ofrece una alternativa disponible.'
+                        : 'El producto se ocultó de la carta. Revisa su disponibilidad cuando se reponga.'),
+                  ]);
+                },
+              )
+            : widget.type == 'payment_confirmed'
             ? FutureBuilder(future: payment, builder: buildPayment)
             : widget.type == 'kitchen_help'
             ? FutureBuilder(future: kitchenCall, builder: buildKitchenHelp)

@@ -49,15 +49,16 @@ function notifyOrders(visitId) {
 
 function notifyStaff(type, { id, table, body }) {
   const recipients = ({
-    new_order: ['admin', 'kitchen', 'waiter'],
-    order_ready_for_pickup: ['admin', 'waiter'],
-    order_unready: ['admin', 'waiter'],
+    new_order: ['kitchen'],
+    order_ready_for_pickup: ['waiter'],
+    order_unready: ['waiter'],
     bill_requested: ['admin', 'cashier', 'waiter'],
     waiter_called: ['admin', 'waiter'],
     payment_confirmed: ['admin', 'cashier'],
-    kitchen_help: ['admin', 'waiter'],
+    kitchen_help: ['waiter'],
+    product_unavailable: ['admin', 'waiter'],
   })[type] ?? [];
-  publishEvent(JSON.stringify({ type, id, table }), listener =>
+  publishEvent(JSON.stringify({ type, id, table, body }), listener =>
     listener.alerts && !listener.visitId && recipients.includes(listener.role));
   const titles = {
     new_order: 'Nuevo pedido', bill_requested: 'Solicitud de pago',
@@ -65,11 +66,25 @@ function notifyStaff(type, { id, table, body }) {
     order_unready: 'Pedido vuelve a preparación',
     waiter_called: 'Llamaron al mesero', payment_confirmed: 'Pago confirmado',
     kitchen_help: 'La cocina necesita apoyo',
+    product_unavailable: 'Producto agotado',
+  };
+  const vibrations = {
+    new_order: [180, 90, 180],
+    order_ready_for_pickup: [140, 80, 140],
+    order_unready: [90, 70, 90],
+    kitchen_help: [150, 70, 150, 70, 260],
+    product_unavailable: [280, 100, 280],
+    waiter_called: [160, 90, 160],
+    bill_requested: [180, 90, 180],
+    payment_confirmed: [100, 70, 100, 70, 260],
   };
   void sendPush(database, 'staff', {
     title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
     body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
-    url: '/?personal=1', tag: `${type}-${id}`,
+    type,
+    vibration: vibrations[type] ?? [180, 100, 180],
+    url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
+    tag: `${type}-${id}`,
   }, null, recipients);
 }
 
@@ -378,7 +393,23 @@ async function route(request, response) {
     );
     if (!rows.length) throw new ApiError(409, 'El producto ya no está disponible o cambió. Actualiza la lista.');
     publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
+    notifyStaff('product_unavailable', {
+      id: rows[0].id,
+      table: 'Carta',
+      body: `Cocina agotó ${rows[0].name}.`,
+    });
     notifyOrders(null);
+    return { product: rows[0] };
+  }
+  const kitchenStockout = /^\/staff\/kitchen\/stockouts\/([1-9][0-9]{0,8})$/.exec(path);
+  if (method === 'GET' && kitchenStockout) {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede ver este aviso.');
+    const { rows } = await database.query(
+      'SELECT id, name, category, available FROM products WHERE id = $1',
+      [kitchenStockout[1]],
+    );
+    if (!rows.length) throw new ApiError(404, 'Este producto ya no existe.');
     return { product: rows[0] };
   }
   if (method === 'POST' && path === '/staff/kitchen/help') {

@@ -21,12 +21,16 @@ class MainActivity : FlutterActivity() {
     private val waiterChannel = "waiter_calls"
     private val billChannel = "bills_requested"
     private val paymentChannel = "payments_confirmed"
+    private val kitchenHelpChannel = "kitchen_help_v1"
+    private val stockoutChannel = "stock_out_v1"
     private val serviceVibration = longArrayOf(0, 180, 90, 220)
     private val paymentVibration = longArrayOf(0, 100, 75, 100, 75, 260)
     private val paymentSound get() = Uri.parse("android.resource://$packageName/raw/payment_confirmed")
     private val billSound get() = Uri.parse("android.resource://$packageName/raw/bill_requested")
     private val orderSound get() = Uri.parse("android.resource://$packageName/raw/new_order")
     private val waiterSound get() = Uri.parse("android.resource://$packageName/raw/waiter_bell")
+    private val kitchenHelpSound get() = Uri.parse("android.resource://$packageName/raw/waiter_bell")
+    private val stockoutSound get() = Uri.parse("android.resource://$packageName/raw/new_order")
     private val notificationManager get() = getSystemService(NotificationManager::class.java)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -53,6 +57,8 @@ class MainActivity : FlutterActivity() {
                         createChannel(waiterChannel, "Llamadas al mesero", waiterSound, serviceVibration)
                         createChannel(billChannel, "Solicitudes de pago", billSound, serviceVibration)
                         createChannel(paymentChannel, "Pagos confirmados", paymentSound, paymentVibration)
+                        createChannel(kitchenHelpChannel, "Avisos de cocina", kitchenHelpSound, serviceVibration)
+                        createChannel(stockoutChannel, "Productos agotados", stockoutSound, paymentVibration)
                     }
                     val preferences = getPreferences(MODE_PRIVATE)
                     if (Build.VERSION.SDK_INT >= 33 &&
@@ -67,7 +73,8 @@ class MainActivity : FlutterActivity() {
                     val type = call.argument<String>("type")
                     val id = call.argument<Any>("id")?.toString()
                     val table = call.argument<String>("table")
-                    if (type != null && id != null && table != null) showAlert(type, id, table)
+                    val body = call.argument<String>("body")
+                    if (type != null && id != null && table != null) showAlert(type, id, table, body)
                     result.success(null)
                 }
                 "clear" -> {
@@ -92,7 +99,7 @@ class MainActivity : FlutterActivity() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun showAlert(type: String, id: String, table: String) {
+    private fun showAlert(type: String, id: String, table: String, body: String?) {
         if (!notificationManager.areNotificationsEnabled()) return
         val title = when (type) {
             "new_order" -> "Nuevo pedido"
@@ -102,12 +109,15 @@ class MainActivity : FlutterActivity() {
             "payment_confirmed" -> "Pago confirmado"
             "waiter_called" -> "Llamada al mesero"
             "kitchen_help" -> "La cocina necesita apoyo"
+            "product_unavailable" -> "Producto agotado"
             else -> return
         }
         val channel = when (type) {
             "bill_requested" -> billChannel
             "payment_confirmed" -> paymentChannel
             "waiter_called" -> waiterChannel
+            "kitchen_help" -> kitchenHelpChannel
+            "product_unavailable" -> stockoutChannel
             else -> serviceChannel
         }
         val detail = when (type) {
@@ -117,6 +127,7 @@ class MainActivity : FlutterActivity() {
             "payment_confirmed" -> "$table · Mesa disponible"
             "waiter_called" -> "$table · El cliente solicita asistencia"
             "kitchen_help" -> "$table · Revisa el aviso de cocina"
+            "product_unavailable" -> body ?: "$table · Revisa la disponibilidad"
             else -> "$table · El cliente solicita pagar"
         }
         val target = Uri.Builder().scheme("menuapp-alert").authority(type).appendPath(id).build()

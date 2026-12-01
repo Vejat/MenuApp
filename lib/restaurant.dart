@@ -96,7 +96,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
   Future<void> openNotification() async {
     final session = api.session;
     if (role == null || session == null) return;
-    final alert = await orderAlerts.takeOpenedAlert();
+    final alert = await orderAlerts.takeOpenedAlert() ??
+        (kIsWeb && Uri.base.queryParameters['alert'] != null
+            ? {
+                'type': Uri.base.queryParameters['alert']!,
+                'id': Uri.base.queryParameters['id'] ?? '',
+              }
+            : null);
     if (!mounted || api.session != session || alert == null) return;
     final id = alert['id'];
     final type = alert['type'];
@@ -106,6 +112,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'order_unready' ||
       'waiter_called' ||
       'kitchen_help' => int.tryParse(id ?? '') != null,
+      'product_unavailable' => int.tryParse(id ?? '') != null,
       'bill_requested' ||
       'payment_confirmed' => RegExp(r'^[a-f0-9-]{36}$').hasMatch(id ?? ''),
       _ => false,

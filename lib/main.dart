@@ -27,11 +27,11 @@ class MenuApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     home: kIsWeb
         ? Uri.base.queryParameters['personal'] == '1'
-            ? const RestaurantPage()
-            : GuestPage(
-                token: Uri.base.queryParameters['visita'],
-                tableToken: Uri.base.queryParameters['mesa'],
-              )
+              ? const RestaurantPage()
+              : GuestPage(
+                  token: Uri.base.queryParameters['visita'],
+                  tableToken: Uri.base.queryParameters['mesa'],
+                )
         : const RestaurantPage(),
   );
 }
@@ -149,7 +149,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
   int selectedPercent = 0;
   final cart = <int, int>{};
   int tab = 0;
-  String selectedCategory = 'Todos';
+  String? selectedCategory;
   bool get reviewing => tab == 3;
   bool loading = false;
   String? notice;
@@ -438,7 +438,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
 
   Widget catalogGrid(BuildContext context) {
     final theme = Theme.of(context);
-    final shown = selectedCategory == 'Todos'
+    final shown = selectedCategory == null || selectedCategory == 'Todos'
         ? products
         : products.where((product) => product['category'] == selectedCategory);
     return Column(
@@ -533,7 +533,13 @@ class _GuestCatalogState extends State<GuestCatalog> {
                       ),
                     ),
                   SectionHeading(
-                    reviewing ? 'Carrito' : 'Carta',
+                    reviewing
+                        ? 'Carrito'
+                        : selectedCategory == null
+                        ? 'Carta'
+                        : selectedCategory == 'Todos'
+                        ? 'Toda la carta'
+                        : selectedCategory!,
                     description: reviewing
                         ? (count == 0
                               ? null
@@ -548,30 +554,67 @@ class _GuestCatalogState extends State<GuestCatalog> {
                     const Text(
                       'Ya pediste la cuenta. Para pedir algo más, avísale al personal.',
                     ),
-                  if (visible.isEmpty)
+                  if (visible.isEmpty &&
+                      (reviewing || selectedCategory != null))
                     Text(
                       reviewing
                           ? 'Tu carrito está vacío. Agrega platos desde la Carta.'
                           : 'La carta aún no tiene platos disponibles.',
                     ),
-                  if (!reviewing && products.isNotEmpty) ...[
-                    SizedBox(
-                      height: 48,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (final category in ['Todos', ...productCategories.where((category) => products.any((product) => product['category'] == category))])
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(category),
-                                selected: selectedCategory == category,
-                                onSelected: (_) => setState(() => selectedCategory = category),
-                              ),
-                            ),
-                        ],
+                  if (!reviewing &&
+                      products.isNotEmpty &&
+                      selectedCategory == null) ...[
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.list_alt),
+                        title: const Text('Mostrar todos'),
+                        subtitle: const Text(
+                          'Ver la carta completa en una lista',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => setState(() => selectedCategory = 'Todos'),
                       ),
                     ),
+                    for (final category in productCategories.where(
+                      (category) => products.any(
+                        (product) => product['category'] == category,
+                      ),
+                    ))
+                      Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.restaurant_menu),
+                          title: Text(category),
+                          subtitle: Text(
+                            '${products.where((product) => product['category'] == category).length} opciones',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () =>
+                              setState(() => selectedCategory = category),
+                        ),
+                      ),
+                  ],
+                  if (!reviewing &&
+                      products.isNotEmpty &&
+                      selectedCategory != null) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => selectedCategory = null),
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text('Volver a categorías'),
+                      ),
+                    ),
+                    if (selectedCategory != 'Todos')
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              setState(() => selectedCategory = 'Todos'),
+                          icon: const Icon(Icons.list_alt),
+                          label: const Text('Mostrar todos'),
+                        ),
+                      ),
                     catalogGrid(context),
                   ],
                   if (reviewing)

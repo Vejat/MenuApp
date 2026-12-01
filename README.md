@@ -53,3 +53,7 @@ Abre la dirección pública del servicio con `?personal=1`, por ejemplo `https:/
 ## Alojamiento gratuito para pruebas
 
 `render.yaml` usa el plan gratuito para web/API y PostgreSQL. Render asigna una URL HTTPS `onrender.com` sin comprar dominio. El servicio se duerme tras 15 minutos sin tráfico y la base gratuita vence a los 30 días; úsalo solo con datos de prueba que puedas perder. Consulta `PILOTO.md` para publicar.
+
+## Preparar el primer cliente
+
+Para levantar los datos, accesos, respaldos y condiciones de un restaurante nuevo, sigue [PRIMER-CLIENTE.md](PRIMER-CLIENTE.md).

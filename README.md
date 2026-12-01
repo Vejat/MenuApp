@@ -4,6 +4,8 @@ Flutter Web para clientes y Flutter móvil para el restaurante. La interfaz usa 
 
 En Android, permite las notificaciones de MenuApp al ingresar. Pedidos nuevos, solicitudes de pago y pagos confirmados usan tonos de caja distintos. Las llamadas al mesero usan una campana y suenan una vez por llamada pendiente. Los cuatro avisos usan vibración. Al marcar un pedido listo, la web muestra un aviso a la sesión que hizo el pedido mientras la página siga conectada.
 
+El perfil de cocina entra a un panel propio para preparar comandas en orden de llegada, ver tiempos, instrucciones y alérgenos, avisar al personal y marcar productos agotados. Garzones y administración reciben los avisos de apoyo de cocina.
+
 Cada mesa tiene un QR fijo para imprimir. El primer escaneo abre la visita y los siguientes se suman a la misma cuenta. En Pedidos, el personal abre el grupo de la mesa y avanza cada pedido por separado. Al confirmar el pago de los pedidos entregados, la visita se cierra y el mismo QR queda disponible para una visita nueva.
 
 ## Desarrollo local

@@ -34,6 +34,30 @@
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <script>
+    let kitchenWakeRequested = false;
+    let kitchenWakeLock = null;
+    async function requestKitchenWakeLock() {
+      if (!kitchenWakeRequested || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+      try {
+        kitchenWakeLock = await navigator.wakeLock.request('screen');
+        kitchenWakeLock.addEventListener('release', () => { kitchenWakeLock = null; });
+      } catch (_) { kitchenWakeLock = null; }
+    }
+    window.menuAppKitchenScreenAwake = async (enabled) => {
+      kitchenWakeRequested = enabled;
+      if (!enabled) {
+        if (kitchenWakeLock) await kitchenWakeLock.release();
+        kitchenWakeLock = null;
+        return true;
+      }
+      await requestKitchenWakeLock();
+      return kitchenWakeLock !== null;
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void requestKitchenWakeLock();
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

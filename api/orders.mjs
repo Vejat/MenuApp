@@ -54,7 +54,7 @@ export async function confirmOrder(database, sessionHash, body) {
       throw new ApiError(409, 'Cambió el descuento. Revisa el carrito.');
     }
     const { rows } = await client.query(
-      'SELECT id, name, price FROM products WHERE id = ANY($1::integer[]) AND available ORDER BY id FOR SHARE',
+      'SELECT id, name, price, kitchen_notes, allergens FROM products WHERE id = ANY($1::integer[]) AND available ORDER BY id FOR SHARE',
       [[...ids]],
     );
     const products = new Map(rows.map(product => [product.id, product]));
@@ -63,7 +63,12 @@ export async function confirmOrder(database, sessionHash, body) {
       if (!product || product.price !== line.price) {
         throw new ApiError(409, 'Un plato cambió de precio o se agotó. Revisa el carrito antes de enviar.');
       }
-      return { ...line, name: product.name };
+      return {
+        ...line,
+        name: product.name,
+        kitchenNotes: product.kitchen_notes,
+        allergens: product.allergens,
+      };
     });
     const total = snapshot.reduce((sum, line) => sum + line.price * line.quantity, 0);
     const inserted = await client.query(
@@ -84,12 +89,71 @@ export async function advanceOrder(database, id, expected) {
   const next = new Map([['received', 'preparing'], ['preparing', 'ready'], ['ready', 'delivered']]).get(expected);
   if (!next) throw new ApiError(400, 'Estado de pedido inválido.');
   const { rows } = await database.query(
-    `UPDATE orders SET status = $3 FROM visits JOIN dining_tables ON dining_tables.id = visits.table_id
+    `UPDATE orders SET status = $3,
+       started_at = CASE WHEN $3 = 'preparing' THEN COALESCE(started_at, now()) ELSE started_at END,
+       ready_at = CASE WHEN $3 = 'ready' THEN now() ELSE ready_at END,
+       delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END
+     FROM visits JOIN dining_tables ON dining_tables.id = visits.table_id
      WHERE orders.id = $1 AND orders.status = $2 AND visits.id = orders.visit_id
        AND visits.status <> 'closed'
      RETURNING orders.id, orders.visit_id AS "visitId", orders.guest_session_hash AS "guestSessionHash",
        label AS "table", orders.status`, [id, expected, next],
   );
   if (!rows.length) throw new ApiError(409, 'El pedido cambió. Revisa su estado actual.');
+  return rows[0];
+}
+
+export async function listKitchenQueue(database) {
+  const [orders, calls] = await Promise.all([
+    database.query(
+      `SELECT orders.id, orders.status, orders.lines, orders.created_at AS "createdAt",
+        orders.started_at AS "startedAt", orders.ready_at AS "readyAt", label AS "table"
+       FROM orders JOIN visits ON visits.id = orders.visit_id
+       JOIN dining_tables ON dining_tables.id = visits.table_id
+       WHERE visits.status <> 'closed' AND orders.status <> 'delivered'
+       ORDER BY orders.created_at ASC, orders.id ASC`,
+    ),
+    database.query(
+      `SELECT id, reason, details, order_id AS "orderId", table_label AS "table",
+        requested_at AS "requestedAt", attended_at AS "attendedAt"
+       FROM kitchen_calls WHERE resolved_at IS NULL ORDER BY requested_at ASC, id ASC`,
+    ),
+  ]);
+  return { orders: orders.rows, calls: calls.rows };
+}
+
+export async function undoReadyOrder(database, id) {
+  const { rows } = await database.query(
+    `UPDATE orders SET status = 'preparing', ready_at = NULL
+     FROM visits JOIN dining_tables ON dining_tables.id = visits.table_id
+     WHERE orders.id = $1 AND orders.status = 'ready'
+       AND orders.ready_at >= now() - interval '30 seconds'
+       AND visits.id = orders.visit_id AND visits.status <> 'closed'
+     RETURNING orders.id, orders.visit_id AS "visitId",
+       orders.guest_session_hash AS "guestSessionHash", label AS "table", orders.status`, [id],
+  );
+  if (!rows.length) throw new ApiError(409, 'Ya no se puede deshacer. El pedido pudo haber sido retirado.');
+  return rows[0];
+}
+
+export async function requestKitchenHelp(database, body) {
+  const { reason, details = '', orderId = null } = body;
+  if (!['ingredient', 'clarification', 'dish_issue', 'other'].includes(reason) ||
+      typeof details !== 'string' || details.trim().length > 180 ||
+      (orderId !== null && (!Number.isInteger(orderId) || orderId < 1))) {
+    throw new ApiError(400, 'Revisa el motivo, el detalle y el pedido asociado.');
+  }
+  const { rows } = await database.query(
+    `INSERT INTO kitchen_calls (reason, details, order_id, table_label)
+     SELECT $1, $2, orders.id, dining_tables.label
+     FROM (SELECT 1) AS source
+     LEFT JOIN orders ON orders.id = $3
+     LEFT JOIN visits ON visits.id = orders.visit_id
+     LEFT JOIN dining_tables ON dining_tables.id = visits.table_id
+     WHERE $3::integer IS NULL OR orders.id IS NOT NULL
+     RETURNING id, reason, details, order_id AS "orderId", table_label AS "table", requested_at AS "requestedAt"`,
+    [reason, details.trim(), orderId],
+  );
+  if (!rows.length) throw new ApiError(404, 'El pedido asociado ya no existe.');
   return rows[0];
 }

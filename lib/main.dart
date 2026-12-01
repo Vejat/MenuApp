@@ -170,7 +170,23 @@ class _GuestCatalogState extends State<GuestCatalog> {
     super.initState();
     if (widget.api.session == null) return;
     _alerts = widget.api.watchGuestAlerts().listen((alert) {
-      if (!mounted || alert['type'] != 'order_ready') return;
+      if (!mounted) return;
+      if (alert['type'] == 'catalog_changed') {
+        unawaited(refreshMenuFromKitchen());
+        return;
+      }
+      if (alert['type'] == 'order_unready') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text(
+              'El pedido #${alert['id']} sigue en preparación; te avisaremos cuando esté listo.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (alert['type'] != 'order_ready') return;
       final id = alert['id'] as int;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -322,6 +338,26 @@ class _GuestCatalogState extends State<GuestCatalog> {
     }
   }
 
+  Future<void> refreshMenuFromKitchen() async {
+    try {
+      final result = await widget.api.request('/guest/catalog');
+      if (!mounted) return;
+      final updated = (result['products'] as List).cast<Product>();
+      final availableIds = updated.map((product) => product['id']).toSet();
+      final removedFromCart = cart.keys.any((id) => !availableIds.contains(id));
+      setState(() {
+        cart.removeWhere((id, _) => !availableIds.contains(id));
+        products = updated;
+        summary = result['summary'] as Map<String, dynamic>? ?? summary;
+        if (removedFromCart) {
+          notice = 'Cocina agotó un producto. Lo quitamos del carrito; revisa tu pedido.';
+        }
+      });
+    } catch (_) {
+      // The next menu or checkout refresh will retry if this connection drops.
+    }
+  }
+
   Future<void> review() async {
     setState(() {
       tab = 3;
@@ -459,6 +495,17 @@ class _GuestCatalogState extends State<GuestCatalog> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        if ((product['allergens'] as String? ?? '')
+                            .trim()
+                            .isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Alérgenos informados: ${product['allergens']}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 2),
                         Text(
                           clp(product['price'] as int),

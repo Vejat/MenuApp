@@ -9,6 +9,8 @@ Esta guía sirve para levantar la información de un restaurante, configurar una
 - Administración de productos, categorías, disponibilidad, descuentos, mesas y usuarios.
 - PostgreSQL como base de datos y API Node.js servida junto con la web Flutter.
 - Notificaciones push del navegador/móvil; las claves VAPID se generan y guardan en la base.
+- Panel de cocina separado: cola FIFO, tiempos de espera, retiro, solicitudes de apoyo y aviso de productos agotados.
+- Instrucciones de preparación y alérgenos informados se guardan en cada comanda para preservar lo que se indicó al tomar el pedido.
 - La app registra pagos confirmados y método, pero no cobra tarjetas ni emite la boleta tributaria.
 
 La configuración actual de `render.yaml` es para una demostración: el web service y PostgreSQL están en Free. Render indica que los servicios Free se duermen tras inactividad y que PostgreSQL Free expira a los 30 días, tiene 1 GB y no incluye backups. Antes de operar con un restaurante real, cambia a recursos adecuados para producción, activa respaldo/restauración y confirma el costo recurrente desde el panel de Render. [Límites de Free en Render](https://render.com/docs/free) · [Backups de Render Postgres](https://render.com/docs/postgresql-backups) · [Precios de Render](https://render.com/pricing).

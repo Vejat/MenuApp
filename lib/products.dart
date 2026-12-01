@@ -5,8 +5,13 @@ import 'night_theme.dart';
 
 typedef Product = Map<String, dynamic>;
 const productCategories = [
-  'Entradas', 'Platos principales', 'Acompañamientos',
-  'Bebidas sin alcohol', 'Cervezas', 'Vinos y cócteles', 'Postres',
+  'Entradas',
+  'Platos principales',
+  'Acompañamientos',
+  'Bebidas sin alcohol',
+  'Cervezas',
+  'Vinos y cócteles',
+  'Postres',
 ];
 
 String clp(int amount) {
@@ -85,7 +90,9 @@ class _ProductsPageState extends State<ProductsPage> {
                           : Icons.visibility_off_outlined,
                     ),
                     title: Text(product['name'] as String),
-                    subtitle: Text('${product['category']} · ${clp(product['price'] as int)} · ${product['available'] == true ? 'Disponible' : 'No disponible'}'),
+                    subtitle: Text(
+                      '${product['category']} · ${clp(product['price'] as int)} · ${product['available'] == true ? 'Disponible' : 'No disponible'}',
+                    ),
                     trailing: const Icon(Icons.edit_outlined),
                     onTap: () => edit(product),
                   ),
@@ -115,7 +122,14 @@ class _ProductEditorState extends State<ProductEditor> {
   late final price = TextEditingController(
     text: widget.product?['price']?.toString(),
   );
-  late String category = widget.product?['category'] as String? ?? productCategories[1];
+  late final kitchenNotes = TextEditingController(
+    text: widget.product?['kitchen_notes'] as String? ?? '',
+  );
+  late final allergens = TextEditingController(
+    text: widget.product?['allergens'] as String? ?? '',
+  );
+  late String category =
+      widget.product?['category'] as String? ?? productCategories[1];
   late bool available = widget.product?['available'] as bool? ?? true;
   bool saving = false;
   String? error;
@@ -124,6 +138,8 @@ class _ProductEditorState extends State<ProductEditor> {
   void dispose() {
     name.dispose();
     price.dispose();
+    kitchenNotes.dispose();
+    allergens.dispose();
     super.dispose();
   }
 
@@ -141,6 +157,8 @@ class _ProductEditorState extends State<ProductEditor> {
           'category': category,
           'price': int.tryParse(price.text.trim()),
           'available': available,
+          'kitchenNotes': kitchenNotes.text.trim(),
+          'allergens': allergens.text.trim(),
         },
       );
       if (mounted) Navigator.pop(context, true);
@@ -169,6 +187,25 @@ class _ProductEditorState extends State<ProductEditor> {
           controller: price,
           decoration: const InputDecoration(labelText: 'Precio en pesos'),
           keyboardType: TextInputType.number,
+          enabled: !saving,
+        ),
+        TextField(
+          controller: kitchenNotes,
+          decoration: const InputDecoration(
+            labelText: 'Instrucciones para cocina',
+            helperText:
+                'Se guardan con cada pedido para conservar la receta indicada.',
+          ),
+          minLines: 1,
+          maxLines: 3,
+          enabled: !saving,
+        ),
+        TextField(
+          controller: allergens,
+          decoration: const InputDecoration(
+            labelText: 'Alérgenos informados',
+            helperText: 'Separados por coma. Verifícalos con el restaurante.',
+          ),
           enabled: !saving,
         ),
         DropdownButtonFormField<String>(

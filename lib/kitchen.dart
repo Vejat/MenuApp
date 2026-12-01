@@ -1,0 +1,1091 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'api.dart';
+import 'kitchen_display.dart';
+import 'push_notifications.dart';
+
+const _prepColors = Color(0xffd9fa77);
+const _queueBackground = Color(0xff151814);
+const _queueSurface = Color(0xff222720);
+
+class KitchenPage extends StatefulWidget {
+  const KitchenPage({super.key, required this.api});
+  final Api api;
+
+  @override
+  State<KitchenPage> createState() => _KitchenPageState();
+}
+
+class KitchenRequestsPage extends StatefulWidget {
+  const KitchenRequestsPage({super.key, required this.api});
+  final Api api;
+
+  @override
+  State<KitchenRequestsPage> createState() => _KitchenRequestsPageState();
+}
+
+class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
+  late final calls = widget.api
+      .watchOrders('/staff/kitchen/help')
+      .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Avisos de cocina')),
+      body: StreamBuilder<Map<String, dynamic>>(
+        stream: calls,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text(apiMessage(snapshot.error)));
+          }
+          final rows = (snapshot.data?['calls'] as List?)
+              ?.cast<Map<String, dynamic>>();
+          if (rows == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (rows.isEmpty) {
+            return const Center(child: Text('Cocina no ha solicitado apoyo.'));
+          }
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final call in rows)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _helpReason(call['reason'] as String),
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        if (call['table'] != null)
+                          Text('Mesa ${call['table']}'),
+                        if (call['orderId'] != null)
+                          Text('Pedido #${call['orderId']}'),
+                        if ((call['details'] as String? ?? '').isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(call['details'] as String),
+                          ),
+                        if (call['attendedAt'] != null)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text('Ya avisaste que vas a cocina.'),
+                          )
+                        else
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: FilledButton.icon(
+                              onPressed: () async {
+                                try {
+                                  await widget.api.request(
+                                    '/staff/kitchen/help/${call['id']}/attend',
+                                    body: {},
+                                  );
+                                } catch (error) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(apiMessage(error)),
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                              icon: const Icon(Icons.directions_run),
+                              label: const Text('Voy a cocina'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  String _helpReason(String reason) => switch (reason) {
+    'ingredient' => 'Falta un ingrediente',
+    'clarification' => 'Aclarar un pedido',
+    'dish_issue' => 'Problema con un plato',
+    _ => 'Apoyo general solicitado por cocina',
+  };
+}
+
+class _KitchenPageState extends State<KitchenPage> {
+  late final queue = widget.api
+      .watchOrders('/staff/kitchen/queue')
+      .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
+  Timer? clock;
+  DateTime now = DateTime.now();
+  int lateAfterMinutes = 12;
+  bool batching = false;
+  final Set<int> busyOrders = {};
+  final Set<int> busyCalls = {};
+  bool sendingHelp = false;
+  bool loadingProducts = false;
+  String? actionError;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(setKitchenDisplayAwake(true));
+    clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => now = DateTime.now());
+    });
+  }
+
+  @override
+  void dispose() {
+    clock?.cancel();
+    unawaited(setKitchenDisplayAwake(false));
+    super.dispose();
+  }
+
+  Future<void> advance(Map<String, dynamic> order) async {
+    final id = order['id'] as int;
+    final status = order['status'] as String;
+    setState(() => busyOrders.add(id));
+    try {
+      await widget.api.request(
+        '/staff/orders/$id/advance',
+        body: {'status': status},
+      );
+    } catch (error) {
+      if (mounted) {
+        setState(() => actionError = apiMessage(error));
+      }
+    } finally {
+      if (mounted) setState(() => busyOrders.remove(id));
+    }
+  }
+
+  Future<void> undoReady(int id) async {
+    setState(() => busyOrders.add(id));
+    try {
+      await widget.api.request(
+        '/staff/kitchen/orders/$id/undo-ready',
+        body: {},
+      );
+    } catch (error) {
+      if (mounted) setState(() => actionError = apiMessage(error));
+    } finally {
+      if (mounted) setState(() => busyOrders.remove(id));
+    }
+  }
+
+  Future<void> resolveCall(int id) async {
+    setState(() => busyCalls.add(id));
+    try {
+      await widget.api.request('/staff/kitchen/help/$id/resolve', body: {});
+    } catch (error) {
+      if (mounted) setState(() => actionError = apiMessage(error));
+    } finally {
+      if (mounted) setState(() => busyCalls.remove(id));
+    }
+  }
+
+  Future<void> callStaff({int? orderId}) async {
+    if (sendingHelp) return;
+    final details = TextEditingController();
+    var reason = 'ingredient';
+    final chosen = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialog) => AlertDialog(
+          title: const Text('Llamar al personal'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: reason,
+                decoration: const InputDecoration(labelText: 'Motivo'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'ingredient',
+                    child: Text('Falta un ingrediente'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'clarification',
+                    child: Text('Aclarar un pedido'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'dish_issue',
+                    child: Text('Problema con un plato'),
+                  ),
+                  DropdownMenuItem(value: 'other', child: Text('Otro motivo')),
+                ],
+                onChanged: (value) {
+                  if (value != null) setDialog(() => reason = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: details,
+                maxLength: 180,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Detalle breve',
+                  hintText: '¿Qué necesita saber el garzón?',
+                ),
+              ),
+              if (orderId case final associatedOrderId?)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Asociado al pedido #$associatedOrderId'),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'reason': reason,
+                'details': details.text.trim(),
+                ...?(orderId == null ? null : {'orderId': orderId}),
+              }),
+              icon: const Icon(Icons.notifications_active_outlined),
+              label: const Text('Enviar aviso'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final message = details.text;
+    details.dispose();
+    if (chosen == null) return;
+    setState(() => sendingHelp = true);
+    try {
+      await widget.api.request('/staff/kitchen/help', body: chosen);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              message.trim().isEmpty
+                  ? 'Aviso enviado al personal.'
+                  : 'Aviso enviado: ${message.trim()}',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) setState(() => actionError = apiMessage(error));
+    } finally {
+      if (mounted) setState(() => sendingHelp = false);
+    }
+  }
+
+  Future<void> showAvailability() async {
+    setState(() => loadingProducts = true);
+    try {
+      final result = await widget.api.request('/staff/kitchen/products');
+      if (!mounted) return;
+      final products = (result['products'] as List)
+          .cast<Map<String, dynamic>>();
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Disponibilidad de la carta'),
+          content: SizedBox(
+            width: 480,
+            child: products.isEmpty
+                ? const Text('No hay productos cargados.')
+                : ListView(
+                    shrinkWrap: true,
+                    children: [
+                      const Text(
+                        'Si algo se agota, ocúltalo para dejar de recibir pedidos. Administración puede volver a habilitarlo.',
+                      ),
+                      const SizedBox(height: 12),
+                      for (final product in products)
+                        Card(
+                          child: ListTile(
+                            title: Text(product['name'] as String),
+                            subtitle: Text(product['category'] as String),
+                            trailing: product['available'] == true
+                                ? FilledButton.tonal(
+                                    onPressed: () async {
+                                      try {
+                                        await widget.api.request(
+                                          '/staff/kitchen/products/${product['id']}/unavailable',
+                                          body: {},
+                                        );
+                                        if (mounted && dialogContext.mounted) {
+                                          Navigator.pop(dialogContext);
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                '${product['name']} ya no aparece en la carta.',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      } catch (error) {
+                                        if (mounted) {
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(apiMessage(error)),
+                                            ),
+                                          );
+                                        }
+                                      }
+                                    },
+                                    child: const Text('Agotado'),
+                                  )
+                                : const Chip(label: Text('Agotado')),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) setState(() => actionError = apiMessage(error));
+    } finally {
+      if (mounted) setState(() => loadingProducts = false);
+    }
+  }
+
+  DateTime timeValue(Object? value) =>
+      DateTime.parse(value as String).toLocal();
+
+  Duration elapsed(Object? value) => now.difference(timeValue(value));
+
+  String elapsedLabel(Duration value) {
+    final minutes = value.inMinutes;
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return minutes == 0 ? '${value.inSeconds}s' : '${minutes}m $seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context);
+    final dark = base.copyWith(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: _queueBackground,
+      colorScheme: const ColorScheme.dark(
+        primary: _prepColors,
+        onPrimary: Color(0xff17200b),
+        secondary: Color(0xffa9c0a1),
+        surface: _queueSurface,
+        onSurface: Color(0xfff4f7ef),
+        surfaceContainerHighest: Color(0xff343c32),
+        outline: Color(0xff84907d),
+        error: Color(0xffffb4a9),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xff1b2019),
+        foregroundColor: Color(0xfff4f7ef),
+        elevation: 0,
+      ),
+      cardTheme: const CardThemeData(
+        color: _queueSurface,
+        margin: EdgeInsets.zero,
+      ),
+    );
+    return Theme(
+      data: dark,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Row(
+            children: [
+              Icon(Icons.soup_kitchen, color: _prepColors),
+              SizedBox(width: 12),
+              Text(
+                'COCINA',
+                style: TextStyle(
+                  letterSpacing: 1.6,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Activar avisos de pedidos',
+              onPressed: () => enablePush(context, widget.api),
+              icon: const Icon(Icons.notifications_active_outlined),
+            ),
+            IconButton(
+              tooltip: 'Disponibilidad de productos',
+              onPressed: loadingProducts ? null : showAvailability,
+              icon: loadingProducts
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.inventory_2_outlined),
+            ),
+            IconButton(
+              tooltip: 'Llamar al personal',
+              onPressed: sendingHelp ? null : () => callStaff(),
+              icon: const Icon(Icons.support_agent, size: 28),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        body: StreamBuilder<Map<String, dynamic>>(
+          stream: queue,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => setState(() {}),
+                  icon: const Icon(Icons.refresh),
+                  label: Text(apiMessage(snapshot.error)),
+                ),
+              );
+            }
+            final data = snapshot.data;
+            if (data == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final orders = (data['orders'] as List)
+                .cast<Map<String, dynamic>>();
+            final calls = (data['calls'] as List).cast<Map<String, dynamic>>();
+            final cooking = orders
+                .where((order) => order['status'] != 'ready')
+                .toList();
+            final ready = orders
+                .where((order) => order['status'] == 'ready')
+                .toList();
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 1000;
+                final readyLane = _lane(
+                  title: 'LISTOS · RETIRO',
+                  count: ready.length,
+                  empty: 'Los platos listos aparecerán aquí.',
+                  children: [for (final order in ready) _readyTicket(order)],
+                );
+                final mainLane = batching
+                    ? _batchLane(cooking)
+                    : _lane(
+                        title: 'EN COLA · ORDEN DE LLEGADA',
+                        count: cooking.length,
+                        empty: 'Sin pedidos por preparar.',
+                        children: [for (final order in cooking) _ticket(order)],
+                      );
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+                  children: [
+                    _statusBar(cooking.length, ready.length),
+                    if (actionError != null)
+                      Card(
+                        color: dark.colorScheme.errorContainer,
+                        child: ListTile(
+                          leading: const Icon(Icons.error_outline),
+                          title: Text(actionError!),
+                          trailing: IconButton(
+                            onPressed: () => setState(() => actionError = null),
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ),
+                    if (calls.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _helpLane(calls),
+                    ],
+                    const SizedBox(height: 14),
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: mainLane),
+                          const SizedBox(width: 16),
+                          Expanded(flex: 4, child: readyLane),
+                        ],
+                      )
+                    else ...[
+                      mainLane,
+                      const SizedBox(height: 18),
+                      readyLane,
+                    ],
+                  ],
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _statusBar(int cooking, int ready) => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 16,
+        runSpacing: 8,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: const BoxDecoration(
+                  color: _prepColors,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'EN VIVO',
+                style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1),
+              ),
+              const SizedBox(width: 16),
+              Text(
+                '$cooking por preparar',
+                style: const TextStyle(fontSize: 16),
+              ),
+              const SizedBox(width: 14),
+              Text('$ready por retirar', style: const TextStyle(fontSize: 16)),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Avisar después de', style: TextStyle(fontSize: 14)),
+              const SizedBox(width: 8),
+              DropdownButton<int>(
+                value: lateAfterMinutes,
+                underline: const SizedBox.shrink(),
+                items: const [8, 12, 15, 20]
+                    .map(
+                      (value) => DropdownMenuItem(
+                        value: value,
+                        child: Text('$value min'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) setState(() => lateAfterMinutes = value);
+                },
+              ),
+              const SizedBox(width: 12),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Tickets'),
+                    icon: Icon(Icons.receipt_long),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Agrupar'),
+                    icon: Icon(Icons.layers_outlined),
+                  ),
+                ],
+                selected: {batching},
+                onSelectionChanged: (selection) =>
+                    setState(() => batching = selection.first),
+                showSelectedIcon: false,
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _lane({
+    required String title,
+    required int count,
+    required String empty,
+    required List<Widget> children,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  letterSpacing: .8,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            _countBadge(count),
+          ],
+        ),
+      ),
+      if (children.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              empty,
+              style: const TextStyle(fontSize: 16, color: Color(0xffc0c9b9)),
+            ),
+          ),
+        )
+      else
+        ...children,
+    ],
+  );
+
+  Widget _countBadge(int count) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: count > 0 ? _prepColors : const Color(0xff394137),
+      borderRadius: BorderRadius.circular(18),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      child: Text(
+        '$count',
+        style: TextStyle(
+          color: count > 0 ? const Color(0xff17200b) : Colors.white,
+          fontWeight: FontWeight.w900,
+          fontSize: 16,
+        ),
+      ),
+    ),
+  );
+
+  Widget _ticket(Map<String, dynamic> order) {
+    final id = order['id'] as int;
+    final received = order['status'] == 'received';
+    final age = elapsed(order['createdAt']);
+    final overdue = age >= Duration(minutes: lateAfterMinutes);
+    final preparingSince = order['startedAt'] == null
+        ? null
+        : elapsed(order['startedAt']);
+    final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: overdue ? const Color(0xffffb86b) : const Color(0xff424b3f),
+          width: overdue ? 2 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '#$id',
+                        style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w900,
+                          height: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${received ? 'EN COLA' : 'PREPARANDO'} · ${elapsedLabel(age)}',
+                        style: TextStyle(
+                          color: overdue
+                              ? const Color(0xffffbd73)
+                              : _prepColors,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      order['table'] as String,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      MaterialLocalizations.of(context).formatTimeOfDay(
+                        TimeOfDay.fromDateTime(timeValue(order['createdAt'])),
+                      ),
+                      style: const TextStyle(color: Color(0xffc0c9b9)),
+                    ),
+                    if (preparingSince != null)
+                      Text(
+                        'En fuego ${elapsedLabel(preparingSince)}',
+                        style: const TextStyle(
+                          color: Color(0xffc0c9b9),
+                          fontSize: 12,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            const Divider(height: 22),
+            for (final line in lines) _line(line),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(64),
+                backgroundColor: _prepColors,
+                foregroundColor: const Color(0xff17200b),
+                textStyle: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              onPressed: busyOrders.contains(id) ? null : () => advance(order),
+              icon: Icon(
+                received ? Icons.play_arrow : Icons.check_circle_outline,
+                size: 28,
+              ),
+              label: Text(
+                busyOrders.contains(id)
+                    ? 'ACTUALIZANDO…'
+                    : received
+                    ? 'EMPEZAR PREPARACIÓN'
+                    : 'MARCAR LISTO',
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: sendingHelp ? null : () => callStaff(orderId: id),
+                icon: const Icon(Icons.support_agent),
+                label: const Text('Pedir apoyo con este pedido'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _line(Map<String, dynamic> line) {
+    final notes = (line['kitchenNotes'] as String? ?? '').trim();
+    final allergens = (line['allergens'] as String? ?? '').trim();
+    final attention = notes.isNotEmpty || allergens.isNotEmpty;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: attention ? const Color(0xff3b3525) : const Color(0xff2b3129),
+        borderRadius: BorderRadius.circular(10),
+        border: attention
+            ? Border.all(color: const Color(0xffffc65c), width: 1.5)
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${line['quantity']} × ${line['name']}',
+            style: const TextStyle(
+              fontSize: 21,
+              height: 1.15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'PREPARACIÓN · $notes',
+              style: const TextStyle(
+                color: Color(0xffffd783),
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+          if (allergens.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              'ALÉRGENOS INFORMADOS · $allergens',
+              style: const TextStyle(
+                color: Color(0xffffa89d),
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _readyTicket(Map<String, dynamic> order) {
+    final id = order['id'] as int;
+    final since = elapsed(order['readyAt']);
+    final waiting = since >= const Duration(minutes: 4);
+    final canUndo = since <= const Duration(seconds: 30);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: waiting ? const Color(0xffffbd73) : _prepColors,
+          width: 1.5,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.room_service_outlined,
+                  color: _prepColors,
+                  size: 28,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '#$id · ${order['table']}',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                Text(
+                  waiting ? 'RETIRO ATRASADO' : 'LISTO',
+                  style: TextStyle(
+                    color: waiting ? const Color(0xffffbd73) : _prepColors,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Text(
+              'Esperando retiro ${elapsedLabel(since)}',
+              style: TextStyle(
+                color: waiting
+                    ? const Color(0xffffbd73)
+                    : const Color(0xffc0c9b9),
+                fontSize: 15,
+                fontWeight: waiting ? FontWeight.w800 : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(height: 7),
+            for (final line
+                in (order['lines'] as List).cast<Map<String, dynamic>>())
+              Text(
+                '${line['quantity']} × ${line['name']}',
+                style: const TextStyle(fontSize: 16),
+              ),
+            if (canUndo)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: busyOrders.contains(id)
+                      ? null
+                      : () => undoReady(id),
+                  icon: const Icon(Icons.undo),
+                  label: Text('Deshacer “Listo” · ${30 - since.inSeconds}s'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _batchLane(List<Map<String, dynamic>> orders) {
+    final grouped = <String, Map<String, dynamic>>{};
+    for (var orderIndex = 0; orderIndex < orders.length; orderIndex++) {
+      final order = orders[orderIndex];
+      for (final raw in order['lines'] as List) {
+        final line = raw as Map<String, dynamic>;
+        final name = line['name'] as String;
+        final key = '${line['id']}:$name';
+        final entry = grouped.putIfAbsent(
+          key,
+          () => {
+            'quantity': 0,
+            'orders': <int>{},
+            'firstIndex': orderIndex,
+            'kitchenNotes': line['kitchenNotes'] ?? '',
+            'allergens': line['allergens'] ?? '',
+          },
+        );
+        if (orderIndex < (entry['firstIndex'] as int)) {
+          entry['firstIndex'] = orderIndex;
+        }
+        entry['quantity'] =
+            (entry['quantity'] as int) + (line['quantity'] as int);
+        (entry['orders'] as Set<int>).add(order['id'] as int);
+      }
+    }
+    final items = grouped.entries.toList()
+      ..sort(
+        (a, b) => (a.value['firstIndex'] as int).compareTo(
+          b.value['firstIndex'] as int,
+        ),
+      );
+    return _lane(
+      title: 'AGRUPAR PREPARACIONES',
+      count: items.length,
+      empty: 'No hay platos pendientes.',
+      children: [
+        for (final item in items)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _prepColors,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '×${item.value['quantity']}',
+                      style: const TextStyle(
+                        color: Color(0xff17200b),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.key.substring(item.key.indexOf(':') + 1),
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          'Pedidos ${((item.value['orders'] as Set<int>).toList()..sort()).map((id) => '#$id').join(', ')}',
+                          style: const TextStyle(color: Color(0xffc0c9b9)),
+                        ),
+                        if ((item.value['kitchenNotes'] as String).isNotEmpty)
+                          Text(
+                            'PREPARACIÓN · ${item.value['kitchenNotes']}',
+                            style: const TextStyle(
+                              color: Color(0xffffd783),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        if ((item.value['allergens'] as String).isNotEmpty)
+                          Text(
+                            'ALÉRGENOS INFORMADOS · ${item.value['allergens']}',
+                            style: const TextStyle(
+                              color: Color(0xffffa89d),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (items.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.all(10),
+            child: Text(
+              'Vista de apoyo: actualiza el avance desde Tickets para conservar el orden y el estado de cada comanda.',
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _helpLane(List<Map<String, dynamic>> calls) => Card(
+    color: const Color(0xff41331f),
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'AVISOS DE APOYO · ${calls.length}',
+            style: const TextStyle(
+              color: Color(0xffffd783),
+              fontWeight: FontWeight.w900,
+              letterSpacing: .7,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final call in calls)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _reason(call['reason'] as String),
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+              subtitle: Text(
+                [
+                  if (call['orderId'] != null) 'Pedido #${call['orderId']}',
+                  if ((call['table'] as String? ?? '').isNotEmpty)
+                    'Mesa ${call['table']}',
+                  if ((call['details'] as String? ?? '').isNotEmpty)
+                    call['details'],
+                  call['attendedAt'] == null
+                      ? 'Esperando al personal'
+                      : 'El personal recibió el aviso',
+                ].join(' · '),
+              ),
+              trailing: FilledButton.tonal(
+                onPressed: busyCalls.contains(call['id'])
+                    ? null
+                    : () => resolveCall(call['id'] as int),
+                child: const Text('Resuelto'),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  String _reason(String reason) => switch (reason) {
+    'ingredient' => 'Falta un ingrediente',
+    'clarification' => 'Aclarar un pedido',
+    'dish_issue' => 'Problema con un plato',
+    _ => 'Apoyo general',
+  };
+}

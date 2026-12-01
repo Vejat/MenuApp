@@ -16,8 +16,17 @@ export async function configurePush(database) {
   return rows[0].public_key;
 }
 
-export async function sendPush(database, audience, payload, sessionHash = null) {
-  const { rows } = await database.query('SELECT endpoint, subscription FROM push_subscriptions WHERE audience=$1 AND ($2::text IS NULL OR session_hash=$2)', [audience, sessionHash]);
+export async function sendPush(database, audience, payload, sessionHash = null, roles = null) {
+  const { rows } = await database.query(
+    `SELECT endpoint, subscription FROM push_subscriptions
+     WHERE audience=$1 AND ($2::text IS NULL OR session_hash=$2)
+       AND ($3::text[] IS NULL OR EXISTS (
+         SELECT 1 FROM staff_sessions JOIN staff USING (username)
+         WHERE staff_sessions.token_hash = push_subscriptions.session_hash
+           AND staff.role = ANY($3::text[]) AND staff.enabled AND staff_sessions.expires_at > now()
+       ))`,
+    [audience, sessionHash, roles],
+  );
   await Promise.allSettled(rows.map(async ({ endpoint, subscription }) => {
     try { await webpush.sendNotification(subscription, JSON.stringify(payload)); }
     catch (error) { if ([404, 410].includes(error.statusCode)) await database.query('DELETE FROM push_subscriptions WHERE endpoint=$1', [endpoint]); }

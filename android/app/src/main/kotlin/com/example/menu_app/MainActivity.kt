@@ -32,6 +32,14 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ordersChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "menuapp/orders")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "menuapp/kitchen-display")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "setAwake") {
+                    if (call.arguments == true) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                } else result.notImplemented()
+            }
         ordersChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "takeOpenedAlert" -> {
@@ -88,9 +96,12 @@ class MainActivity : FlutterActivity() {
         if (!notificationManager.areNotificationsEnabled()) return
         val title = when (type) {
             "new_order" -> "Nuevo pedido"
+            "order_ready_for_pickup" -> "Pedido listo para retirar"
+            "order_unready" -> "Pedido vuelve a preparación"
             "bill_requested" -> "Pago solicitado"
             "payment_confirmed" -> "Pago confirmado"
             "waiter_called" -> "Llamada al mesero"
+            "kitchen_help" -> "La cocina necesita apoyo"
             else -> return
         }
         val channel = when (type) {
@@ -101,8 +112,11 @@ class MainActivity : FlutterActivity() {
         }
         val detail = when (type) {
             "new_order" -> "$table · Pedido #$id"
+            "order_ready_for_pickup" -> "$table · Pedido #$id"
+            "order_unready" -> "$table · Pedido #$id"
             "payment_confirmed" -> "$table · Mesa disponible"
             "waiter_called" -> "$table · El cliente solicita asistencia"
+            "kitchen_help" -> "$table · Revisa el aviso de cocina"
             else -> "$table · El cliente solicita pagar"
         }
         val target = Uri.Builder().scheme("menuapp-alert").authority(type).appendPath(id).build()

@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { digest, token, verifyPassword, passwordHash } from './security.mjs';
-import { advanceOrder, confirmOrder, listOrders } from './orders.mjs';
+import { advanceOrder, confirmOrder, listKitchenQueue, listOrders, requestKitchenHelp, undoReadyOrder } from './orders.mjs';
 import { canAttempt } from './login-limit.mjs';
 import { serveWeb } from './web-files.mjs';
 import { configurePush, sendPush } from './push.mjs';
@@ -17,13 +17,13 @@ const listeners = new Set();
 const productCategories = ['Entradas', 'Platos principales', 'Acompañamientos', 'Bebidas sin alcohol', 'Cervezas', 'Vinos y cócteles', 'Postres'];
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function orderEvents(response, sessionHash, visitId, alerts = false) {
+function orderEvents(response, sessionHash, visitId, alerts = false, role = null) {
   if (response.destroyed) return;
   response.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'X-Accel-Buffering': 'no',
   });
-  const listener = { response, sessionHash, visitId, alerts };
+  const listener = { response, sessionHash, visitId, alerts, role };
   listeners.add(listener);
   const heartbeat = setInterval(() => response.write(': heartbeat\n\n'), 15000);
   response.on('close', () => {
@@ -47,10 +47,30 @@ function notifyOrders(visitId) {
     (!listener.visitId || listener.visitId === visitId));
 }
 
-function notifyStaff(type, { id, table }) {
-  publishEvent(JSON.stringify({ type, id, table }), listener => listener.alerts && !listener.visitId);
-  const title = type === 'new_order' ? 'Nuevo pedido' : type === 'bill_requested' ? 'Solicitud de pago' : type === 'waiter_called' ? 'Llamaron al mesero' : 'Pago confirmado';
-  void sendPush(database, 'staff', { title: `MenuApp · ${title}`, body: `${table ?? 'Restaurante'} · Toca para abrir MenuApp`, url: '/?personal=1', tag: `${type}-${id}` });
+function notifyStaff(type, { id, table, body }) {
+  const recipients = ({
+    new_order: ['admin', 'kitchen', 'waiter'],
+    order_ready_for_pickup: ['admin', 'waiter'],
+    order_unready: ['admin', 'waiter'],
+    bill_requested: ['admin', 'cashier', 'waiter'],
+    waiter_called: ['admin', 'waiter'],
+    payment_confirmed: ['admin', 'cashier'],
+    kitchen_help: ['admin', 'waiter'],
+  })[type] ?? [];
+  publishEvent(JSON.stringify({ type, id, table }), listener =>
+    listener.alerts && !listener.visitId && recipients.includes(listener.role));
+  const titles = {
+    new_order: 'Nuevo pedido', bill_requested: 'Solicitud de pago',
+    order_ready_for_pickup: 'Pedido listo para retirar',
+    order_unready: 'Pedido vuelve a preparación',
+    waiter_called: 'Llamaron al mesero', payment_confirmed: 'Pago confirmado',
+    kitchen_help: 'La cocina necesita apoyo',
+  };
+  void sendPush(database, 'staff', {
+    title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
+    body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
+    url: '/?personal=1', tag: `${type}-${id}`,
+  }, null, recipients);
 }
 
 async function readBody(request) {
@@ -221,7 +241,7 @@ async function route(request, response) {
   }
   if (method === 'GET' && path === '/guest/catalog') {
     const visit = await guestVisit(database, digest(bearer(request)));
-    const { rows } = await database.query('SELECT * FROM products WHERE available ORDER BY name, id');
+    const { rows } = await database.query('SELECT id, name, category, price, available, allergens FROM products WHERE available ORDER BY name, id');
     const [summary] = await visitSummary(database, visit.id);
     return { products: rows, summary };
   }
@@ -322,12 +342,90 @@ async function route(request, response) {
     return { id: result.id };
   }
   if (method === 'GET' && path === '/staff/alerts/events') {
-    await staffAccount(request);
-    return orderEvents(response, digest(bearer(request)), undefined, true);
+    const { role } = await staffAccount(request);
+    return orderEvents(response, digest(bearer(request)), undefined, true, role);
+  }
+  if (method === 'GET' && (path === '/staff/kitchen/queue' || path === '/staff/kitchen/queue/events')) {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Este panel es exclusivo de cocina.');
+    if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
+    return listKitchenQueue(database);
+  }
+  if (method === 'GET' && path === '/staff/kitchen/products') {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede consultar disponibilidad.');
+    const { rows } = await database.query('SELECT id, name, category, available FROM products ORDER BY category, name, id');
+    return { products: rows };
+  }
+  if (method === 'GET' && (path === '/staff/kitchen/help' || path === '/staff/kitchen/help/events')) {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede revisar avisos de cocina.');
+    if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
+    const { rows } = await database.query(
+      `SELECT id, reason, details, order_id AS "orderId", table_label AS "table",
+        requested_at AS "requestedAt", attended_at AS "attendedAt"
+       FROM kitchen_calls WHERE resolved_at IS NULL ORDER BY requested_at ASC, id ASC`,
+    );
+    return { calls: rows };
+  }
+  const kitchenUnavailable = /^\/staff\/kitchen\/products\/([1-9][0-9]{0,8})\/unavailable$/.exec(path);
+  if (method === 'POST' && kitchenUnavailable) {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede avisar que un producto se agotó.');
+    const { rows } = await database.query(
+      'UPDATE products SET available = false WHERE id = $1 AND available RETURNING id, name',
+      [kitchenUnavailable[1]],
+    );
+    if (!rows.length) throw new ApiError(409, 'El producto ya no está disponible o cambió. Actualiza la lista.');
+    publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
+    notifyOrders(null);
+    return { product: rows[0] };
+  }
+  if (method === 'POST' && path === '/staff/kitchen/help') {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede solicitar apoyo por este panel.');
+    const call = await requestKitchenHelp(database, await readBody(request));
+    const reasonLabels = { ingredient: 'Falta un ingrediente', clarification: 'Hay que aclarar un pedido', dish_issue: 'Problema con un plato', other: 'Otro motivo' };
+    notifyStaff('kitchen_help', {
+      id: call.id,
+      table: call.table ?? 'Cocina',
+      body: `${reasonLabels[call.reason]}${call.orderId ? ` · Pedido #${call.orderId}` : ''}${call.details ? ` · ${call.details}` : ''}`,
+    });
+    notifyOrders(null);
+    return { call };
+  }
+  const kitchenCall = /^\/staff\/kitchen\/help\/([1-9][0-9]{0,8})(?:\/(attend|resolve))?$/.exec(path);
+  if (kitchenCall && method === 'GET') {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede ver este aviso.');
+    const { rows } = await database.query(
+      `SELECT id, reason, details, order_id AS "orderId", table_label AS "table",
+        requested_at AS "requestedAt", attended_at AS "attendedAt", resolved_at AS "resolvedAt"
+       FROM kitchen_calls WHERE id = $1`, [kitchenCall[1]],
+    );
+    if (!rows.length) throw new ApiError(404, 'Este aviso ya no está disponible.');
+    return { call: rows[0] };
+  }
+  if (kitchenCall && method === 'POST' && kitchenCall[2]) {
+    const { role } = await staffAccount(request);
+    const action = kitchenCall[2];
+    if ((action === 'attend' && !['admin', 'waiter'].includes(role)) ||
+        (action === 'resolve' && role !== 'kitchen')) {
+      throw new ApiError(403, 'Tu perfil no puede actualizar este aviso.');
+    }
+    const column = action === 'attend' ? 'attended_at' : 'resolved_at';
+    const { rowCount } = await database.query(
+      `UPDATE kitchen_calls SET ${column} = COALESCE(${column}, now()) WHERE id = $1 AND resolved_at IS NULL`,
+      [kitchenCall[1]],
+    );
+    if (!rowCount) throw new ApiError(409, 'Este aviso ya fue resuelto.');
+    notifyOrders(null);
+    return {};
   }
   if (method === 'GET' && (path === '/staff/orders' || path === '/staff/orders/events')) {
-    await staffAccount(request);
-    if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Este panel es exclusivo de servicio.');
+    if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
     return { ...await listOrders(database), visits: await visitSummary(database) };
   }
   const orderAction = /^\/staff\/orders\/([1-9][0-9]{0,8})\/advance$/.exec(path);
@@ -344,6 +442,36 @@ async function route(request, response) {
           listener.sessionHash === result.guestSessionHash);
       void sendPush(database, 'guest', { title: 'Tu pedido está listo', body: `Pedido #${result.id} · Ya te lo llevan a la mesa.`, url: '/', tag: `ready-${result.id}` }, result.guestSessionHash);
     }
+    if (result.status === 'ready') {
+      notifyStaff('order_ready_for_pickup', {
+        id: result.id,
+        table: result.table,
+        body: `${result.table} · Pedido #${result.id} está listo para retirar.`,
+      });
+    }
+    return {};
+  }
+  const undoReady = /^\/staff\/kitchen\/orders\/([1-9][0-9]{0,8})\/undo-ready$/.exec(path);
+  if (method === 'POST' && undoReady) {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede corregir este estado.');
+    const result = await undoReadyOrder(database, undoReady[1]);
+    notifyOrders(result.visitId);
+    if (result.guestSessionHash) {
+      publishEvent(JSON.stringify({ type: 'order_unready', id: result.id }),
+        listener => listener.alerts && listener.visitId === result.visitId &&
+          listener.sessionHash === result.guestSessionHash);
+      void sendPush(database, 'guest', {
+        title: 'Actualización del pedido',
+        body: `El pedido #${result.id} sigue en preparación.`,
+        url: '/', tag: `unready-${result.id}`,
+      }, result.guestSessionHash);
+    }
+    notifyStaff('order_unready', {
+      id: result.id,
+      table: result.table,
+      body: `${result.table} · Pedido #${result.id} volvió a preparación.`,
+    });
     return {};
   }
   if (path === '/admin/products' || /^\/admin\/products\/[1-9][0-9]{0,8}$/.test(path)) {
@@ -354,15 +482,16 @@ async function route(request, response) {
       return { products: rows };
     }
     if (method === 'POST') {
-      const { name, category, price, available } = await readBody(request);
+      const { name, category, price, available, kitchenNotes = '', allergens = '' } = await readBody(request);
       if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 ||
-          !productCategories.includes(category) || !Number.isInteger(price) || price < 1 || price > 10000000 || typeof available !== 'boolean') {
+          !productCategories.includes(category) || !Number.isInteger(price) || price < 1 || price > 10000000 || typeof available !== 'boolean' ||
+          typeof kitchenNotes !== 'string' || kitchenNotes.length > 300 || typeof allergens !== 'string' || allergens.length > 160) {
         throw new ApiError(400, 'Revisa el nombre, la categoría, el precio y la disponibilidad.');
       }
-      const values = [name.trim(), category, price, available];
+      const values = [name.trim(), category, price, available, kitchenNotes.trim(), allergens.trim()];
       const query = path === '/admin/products'
-        ? await database.query('INSERT INTO products (name, category, price, available) VALUES ($1, $2, $3, $4) RETURNING id', values)
-        : await database.query('UPDATE products SET name = $1, category = $2, price = $3, available = $4 WHERE id = $5 RETURNING id', [...values, path.split('/').at(-1)]);
+        ? await database.query('INSERT INTO products (name, category, price, available, kitchen_notes, allergens) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', values)
+        : await database.query('UPDATE products SET name = $1, category = $2, price = $3, available = $4, kitchen_notes = $5, allergens = $6 WHERE id = $7 RETURNING id', [...values, path.split('/').at(-1)]);
       if (!query.rowCount) throw new ApiError(404, 'Producto no disponible.');
       return query.rows[0];
     }
@@ -370,6 +499,7 @@ async function route(request, response) {
   if (method === 'GET' && (path === '/staff/tables' || path === '/staff/tables/events')) {
     const { role } = await staffAccount(request);
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
+    if (role === 'kitchen') return { role, tables: [] };
     const { rows } = await database.query(
       `SELECT dining_tables.id, label, dining_tables.qr_token AS table_token, visits.id AS "visitId", visits.status, visits.qr_token, visits.review FROM dining_tables
        LEFT JOIN visits ON visits.table_id = dining_tables.id AND visits.status <> 'closed'

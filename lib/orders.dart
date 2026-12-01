@@ -398,16 +398,30 @@ class AlertDetailPage extends StatefulWidget {
 
 class _AlertDetailPageState extends State<AlertDetailPage> {
   late final updates = widget.api
-      .watchOrders(widget.staff ? '/staff/orders' : '/guest/orders')
+      .watchOrders(
+        widget.staff
+            ? widget.role == 'kitchen'
+                  ? '/staff/kitchen/queue'
+                  : '/staff/orders'
+            : '/guest/orders',
+      )
       .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
   late final payment = widget.api.request('/staff/visits/${widget.id}/payment');
+  late final kitchenCall = widget.api.request(
+    '/staff/kitchen/help/${widget.id}',
+  );
+  bool attendingCall = false;
+  bool attendedCall = false;
 
   @override
   Widget build(BuildContext context) {
     final title = switch (widget.type) {
       'new_order' || 'order_ready' => 'Detalle del pedido',
+      'order_ready_for_pickup' => 'Pedido listo para retirar',
+      'order_unready' => 'Pedido vuelve a preparación',
       'bill_requested' => 'Cuenta de la mesa',
       'waiter_called' => 'Llamada al mesero',
+      'kitchen_help' => 'Aviso de cocina',
       _ => 'Pago confirmado',
     };
     return Scaffold(
@@ -415,6 +429,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
       body: ScreenColumn(
         child: widget.type == 'payment_confirmed'
             ? FutureBuilder(future: payment, builder: buildPayment)
+            : widget.type == 'kitchen_help'
+            ? FutureBuilder(future: kitchenCall, builder: buildKitchenHelp)
             : StreamBuilder(stream: updates, builder: buildActiveDetail),
       ),
     );
@@ -427,7 +443,10 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     if (snapshot.hasError) return message(apiMessage(snapshot.error));
     final data = snapshot.data;
     if (data == null) return const Center(child: CircularProgressIndicator());
-    if (widget.type == 'new_order' || widget.type == 'order_ready') {
+    if (widget.type == 'new_order' ||
+        widget.type == 'order_ready' ||
+        widget.type == 'order_ready_for_pickup' ||
+        widget.type == 'order_unready') {
       final order = (data['orders'] as List)
           .cast<Map<String, dynamic>>()
           .where((order) => '${order['id']}' == widget.id)
@@ -537,6 +556,89 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
     );
   }
 
+  Widget buildKitchenHelp(
+    BuildContext context,
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    if (snapshot.hasError) return message(apiMessage(snapshot.error));
+    final call = snapshot.data?['call'] as Map<String, dynamic>?;
+    if (call == null) return const Center(child: CircularProgressIndicator());
+    final reason = switch (call['reason']) {
+      'ingredient' => 'Falta un ingrediente',
+      'clarification' => 'Hay que aclarar un pedido',
+      'dish_issue' => 'Problema con un plato',
+      _ => 'Apoyo solicitado por cocina',
+    };
+    final done = call['resolvedAt'] != null;
+    return ListView(
+      padding: const EdgeInsets.all(20),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(reason, style: Theme.of(context).textTheme.headlineSmall),
+                if (call['table'] != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Mesa ${call['table']}'),
+                ],
+                if (call['orderId'] != null) Text('Pedido #${call['orderId']}'),
+                if ((call['details'] as String? ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(call['details'] as String),
+                ],
+                const SizedBox(height: 18),
+                if (done)
+                  const StatusLabel('Resuelto por cocina', color: Colors.green)
+                else if (attendedCall || call['attendedAt'] != null)
+                  const StatusLabel(
+                    'Ya avisaste que vas a cocina.',
+                    color: Colors.green,
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: attendingCall
+                        ? null
+                        : () async {
+                            setState(() => attendingCall = true);
+                            try {
+                              await widget.api.request(
+                                '/staff/kitchen/help/${widget.id}/attend',
+                                body: {},
+                              );
+                              if (context.mounted) {
+                                setState(() => attendedCall = true);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('La cocina ya sabe que vas.'),
+                                  ),
+                                );
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(apiMessage(error))),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() => attendingCall = false);
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.directions_run),
+                    label: const Text('Voy a cocina'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget message(String text) => Center(
     child: Padding(
       padding: const EdgeInsets.all(20),
@@ -617,7 +719,9 @@ class _OrderDetailState extends State<_OrderDetail> {
         'Marcar entregado',
         null,
       ][step];
-      final canAdvance = widget.role == null || widget.role == 'admin' ||
+      final canAdvance =
+          widget.role == null ||
+          widget.role == 'admin' ||
           (widget.role == 'kitchen' && step < 2) ||
           (widget.role == 'waiter' && step == 2);
       final theme = Theme.of(context);
@@ -658,21 +762,23 @@ class _OrderDetailState extends State<_OrderDetail> {
                   ),
                 ),
               ),
-            const Divider(),
-            Row(
-              children: [
-                Expanded(
-                  child: Text('Total', style: theme.textTheme.titleLarge),
-                ),
-                Text(
-                  clp((order['total'] as num).toInt()),
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: theme.colorScheme.price,
-                    fontWeight: FontWeight.w800,
+            if (widget.role != 'kitchen') ...[
+              const Divider(),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Total', style: theme.textTheme.titleLarge),
                   ),
-                ),
-              ],
-            ),
+                  Text(
+                    clp((order['total'] as num).toInt()),
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: theme.colorScheme.price,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (error != null)
               Text(error!, style: TextStyle(color: theme.colorScheme.error)),
             if (widget.staff && canAdvance && action != null) ...[

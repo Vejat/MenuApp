@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS products (
   available boolean NOT NULL DEFAULT true
 );
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'Platos principales';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS kitchen_notes text NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS allergens text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS orders (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   visit_id uuid NOT NULL REFERENCES visits,
@@ -53,6 +55,15 @@ CREATE TABLE IF NOT EXISTS orders (
   UNIQUE (visit_id, request_key)
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS guest_session_hash text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS started_at timestamptz;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at timestamptz;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+UPDATE orders SET started_at = created_at
+  WHERE status IN ('preparing', 'ready', 'delivered') AND started_at IS NULL;
+UPDATE orders SET ready_at = created_at
+  WHERE status IN ('ready', 'delivered') AND ready_at IS NULL;
+UPDATE orders SET delivered_at = created_at
+  WHERE status = 'delivered' AND delivered_at IS NULL;
 CREATE TABLE IF NOT EXISTS discount_codes (
   code text PRIMARY KEY,
   percent integer NOT NULL CHECK (percent BETWEEN 1 AND 100),
@@ -78,5 +89,15 @@ CREATE TABLE IF NOT EXISTS waiter_calls (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS waiter_calls_one_pending
   ON waiter_calls (visit_id) WHERE attended_at IS NULL;
+CREATE TABLE IF NOT EXISTS kitchen_calls (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  reason text NOT NULL CHECK (reason IN ('ingredient', 'clarification', 'dish_issue', 'other')),
+  details text NOT NULL DEFAULT '',
+  order_id integer REFERENCES orders ON DELETE SET NULL,
+  table_label text,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  attended_at timestamptz,
+  resolved_at timestamptz
+);
 INSERT INTO dining_tables (label) VALUES ('Mesa 1'), ('Mesa 2'), ('Mesa 3')
 ON CONFLICT (label) DO NOTHING;

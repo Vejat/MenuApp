@@ -10,6 +10,7 @@ import 'api.dart';
 import 'discounts.dart';
 import 'night_theme.dart';
 import 'orders.dart';
+import 'kitchen.dart';
 import 'order_alerts.dart';
 import 'payment_history.dart';
 import 'products.dart';
@@ -100,7 +101,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final id = alert['id'];
     final type = alert['type'];
     final valid = switch (type) {
-      'new_order' || 'waiter_called' => int.tryParse(id ?? '') != null,
+      'new_order' ||
+      'order_ready_for_pickup' ||
+      'order_unready' ||
+      'waiter_called' ||
+      'kitchen_help' => int.tryParse(id ?? '') != null,
       'bill_requested' ||
       'payment_confirmed' => RegExp(r'^[a-f0-9-]{36}$').hasMatch(id ?? ''),
       _ => false,
@@ -110,7 +115,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
       ..popUntil((route) => route.isFirst)
       ..push<void>(
         MaterialPageRoute(
-          builder: (_) => AlertDetailPage(api: api, type: type, id: id, role: role),
+          builder: (_) =>
+              AlertDetailPage(api: api, type: type, id: id, role: role),
         ),
       );
   }
@@ -277,8 +283,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   TextButton(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (_) =>
-                            OrdersPage(api: api, staff: true, table: label, role: role),
+                        builder: (_) => OrdersPage(
+                          api: api,
+                          staff: true,
+                          table: label,
+                          role: role,
+                        ),
                       ),
                     ),
                     child: const Text('Ver pedidos'),
@@ -380,6 +390,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     onTap: busy ? null : startTables,
                   ),
                 ),
+              if (role == 'admin' || role == 'waiter')
+                Card(
+                  child: ListTile(
+                    leading: const _TileIcon(Icons.support_agent),
+                    title: const Text('Avisos de cocina'),
+                    subtitle: const Text(
+                      'Ayuda solicitada por el equipo de cocina',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => KitchenRequestsPage(api: api),
+                      ),
+                    ),
+                  ),
+                ),
               if (role == 'admin' || role == 'waiter' || role == 'cashier')
                 Card(
                   color: billCount > 0
@@ -402,26 +428,45 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         : const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (_) =>
-                          OrdersPage(api: api, staff: true, account: true, role: role),
+                        builder: (_) => OrdersPage(
+                          api: api,
+                          staff: true,
+                          account: true,
+                          role: role,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              if (role == 'admin' || role == 'waiter' || role == 'kitchen')
+              if (role == 'kitchen')
+                Card(
+                  child: ListTile(
+                    leading: const _TileIcon(Icons.soup_kitchen),
+                    title: const Text('Cocina'),
+                    subtitle: const Text(
+                      'Cola de preparación, avisos y disponibilidad',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(builder: (_) => KitchenPage(api: api)),
+                    ),
+                  ),
+                ),
+              if (role == 'admin' || role == 'waiter')
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.receipt_long_outlined),
                     title: const Text('Pedidos'),
-                    subtitle: Text(switch (role!) {
-                      'kitchen' => 'Nuevos pedidos y preparación',
-                      'waiter' => 'Entregas y asistencia en mesas',
-                      _ => 'Pedidos y servicio completo',
-                    }),
+                    subtitle: Text(
+                      role == 'waiter'
+                          ? 'Entregas y asistencia en mesas'
+                          : 'Pedidos y servicio completo',
+                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                      builder: (_) => OrdersPage(api: api, staff: true, role: role),
+                        builder: (_) =>
+                            OrdersPage(api: api, staff: true, role: role),
                       ),
                     ),
                   ),

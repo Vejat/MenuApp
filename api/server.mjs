@@ -83,7 +83,7 @@ function notifyStaff(type, { id, table, body }) {
     body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
     type,
     vibration: vibrations[type] ?? [180, 100, 180],
-    url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
+    url: `/?personal_app=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
     tag: `${type}-${id}`,
   }, null, recipients);
 }

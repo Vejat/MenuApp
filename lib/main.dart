@@ -26,8 +26,7 @@ class MenuApp extends StatelessWidget {
     themeMode: ThemeMode.system,
     debugShowCheckedModeBanner: false,
     home: kIsWeb
-        ? Uri.base.queryParameters['personal_app'] == '1' ||
-              Uri.base.queryParameters.containsKey('alert')
+        ? Uri.base.queryParameters['personal'] == '1'
               ? const RestaurantPage()
               : GuestPage(
                   token: Uri.base.queryParameters['visita'],

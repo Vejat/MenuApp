@@ -66,6 +66,18 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    (() => {
+      const installed = window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true;
+      const url = new URL(window.location.href);
+      const guestEntry = url.searchParams.has('visita') || url.searchParams.has('mesa');
+      if (installed && !guestEntry && url.searchParams.get('personal') !== '1') {
+        url.searchParams.set('personal', '1');
+        window.history.replaceState(null, '', url);
+      }
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
   <script src="push.js"></script>
 </body>

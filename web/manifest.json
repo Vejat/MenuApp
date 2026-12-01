@@ -1,7 +1,8 @@
 {
     "name": "MenuApp Restaurante",
     "short_name": "MenuApp",
-    "start_url": ".",
+    "id": "/?personal=1",
+    "start_url": "/?personal=1",
     "display": "standalone",
     "background_color": "#10251E",
     "theme_color": "#10251E",

@@ -62,3 +62,16 @@ window.menuAppEnablePush = async token => {
   const response = await fetch('/push/subscribe', { method: 'POST', headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription }) });
   return response.ok;
 };
+window.menuAppRefreshPush = async token => {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) ||
+      !('Notification' in window) || Notification.permission !== 'granted') return false;
+  const registration = await navigator.serviceWorker.getRegistration('/');
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return false;
+  const response = await fetch('/push/subscribe', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subscription })
+  });
+  return response.ok;
+};

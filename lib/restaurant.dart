@@ -38,6 +38,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   bool busy = false;
   bool restoring = true;
   bool showTables = false;
+  String? pushBoundSession;
   StreamSubscription<Map<String, dynamic>>? tablesSubscription;
 
   @override
@@ -94,8 +95,17 @@ class _RestaurantPageState extends State<RestaurantPage> {
     if (mounted) {
       startTableUpdates();
       orderAlerts.start(api);
+      bindExistingPushSubscription();
       unawaited(openNotification());
     }
+  }
+
+  Future<void> bindExistingPushSubscription() async {
+    final session = api.session;
+    if (!kIsWeb || session == null || pushBoundSession == session) return;
+    pushBoundSession = session;
+    final bound = await refreshPushSubscription(session);
+    if (!bound && mounted && api.session == session) pushBoundSession = null;
   }
 
   Future<void> openNotification() async {

@@ -64,6 +64,7 @@ class _GuestPageState extends State<GuestPage> {
           : {'tableToken': widget.tableToken},
     );
     api.session = result['session'] as String;
+    if (kIsWeb) unawaited(refreshPushSubscription(api.session!));
     final results = await Future.wait([
       api.request('/guest/visit'),
       api.request('/guest/catalog'),

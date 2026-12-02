@@ -29,6 +29,12 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
   );
   await Promise.allSettled(rows.map(async ({ endpoint, subscription }) => {
     try { await webpush.sendNotification(subscription, JSON.stringify(payload)); }
-    catch (error) { if ([404, 410].includes(error.statusCode)) await database.query('DELETE FROM push_subscriptions WHERE endpoint=$1', [endpoint]); }
+    catch (error) {
+      if ([404, 410].includes(error.statusCode)) {
+        await database.query('DELETE FROM push_subscriptions WHERE endpoint=$1', [endpoint]);
+      } else {
+        console.warn(`Web push delivery failed (${error.statusCode ?? error.code ?? 'unknown'}).`);
+      }
+    }
   }));
 }

@@ -127,6 +127,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
       _ => false,
     };
     if (!valid || id == null || type == null) return;
+    openStaffAlertDetail(type, id);
+  }
+
+  void openStaffAlertDetail(String type, String id) {
+    if (role == null || !mounted) return;
     Navigator.of(context)
       ..popUntil((route) => route.isFirst)
       ..push<void>(
@@ -139,7 +144,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
   void showStaffAlert(Map<String, dynamic> alert) {
     if (!mounted || role != 'waiter') return;
-    final type = alert['type'];
+    final type = alert['type'] as String?;
     final table = alert['table'] as String? ?? 'Restaurante';
     final id = alert['id'];
     final (icon, text) = switch (type) {
@@ -169,7 +174,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       ),
       _ => (null, null),
     };
-    if (icon == null || text == null) return;
+    if (icon == null || text == null || type == null || id == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
@@ -181,9 +186,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
             Expanded(child: Text(text)),
           ],
         ),
-        action: type == 'order_ready_for_pickup'
-            ? SnackBarAction(label: 'Ver mesas', onPressed: startTables)
-            : null,
+        action: SnackBarAction(
+          label: type == 'order_ready_for_pickup' ? 'Ver pedido' : 'Abrir',
+          onPressed: () => openStaffAlertDetail(type, '$id'),
+        ),
       ),
     );
   }

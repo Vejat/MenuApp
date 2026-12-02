@@ -184,6 +184,19 @@ class _GuestCatalogState extends State<GuestCatalog> {
             ),
           ),
         );
+        _readyFeedback.notify(ready: false);
+        return;
+      }
+      if (alert['type'] == 'order_preparing') {
+        final id = alert['id'];
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 6),
+            content: Text('Tu pedido #$id está en preparación en cocina.'),
+          ),
+        );
+        _readyFeedback.notify(ready: false);
         return;
       }
       if (alert['type'] != 'order_ready') return;

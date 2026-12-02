@@ -1,5 +1,5 @@
 class GuestReadyFeedback {
   void enableAudio() {}
-  void notify() {}
+  void notify({bool ready = true}) {}
   void dispose() {}
 }

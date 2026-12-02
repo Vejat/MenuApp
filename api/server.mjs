@@ -47,6 +47,22 @@ function notifyOrders(visitId) {
     (!listener.visitId || listener.visitId === visitId));
 }
 
+async function notifyGuests(visitId, type, id, title, body, icon, vibration, tag) {
+  const { rows } = await database.query(
+    `SELECT guest_sessions.token_hash AS session, visits.qr_token AS "qrToken"
+     FROM guest_sessions JOIN visits ON visits.id = guest_sessions.visit_id
+     WHERE visits.id = $1`, [visitId],
+  );
+  for (const guest of rows) {
+    publishEvent(JSON.stringify({ type, id }), listener =>
+      listener.alerts && listener.visitId === visitId && listener.sessionHash === guest.session);
+    void sendPush(database, 'guest', {
+      title, body, icon: `/icons/alerts/${icon}.svg`,
+      vibration, url: `/?visita=${encodeURIComponent(guest.qrToken)}`, tag,
+    }, guest.session);
+  }
+}
+
 function notifyStaff(type, { id, table, body }) {
   const recipients = ({
     new_order: ['kitchen'],
@@ -556,13 +572,21 @@ async function route(request, response) {
     if (!allowed) throw new ApiError(403, 'Tu perfil no puede cambiar este estado del pedido.');
     const result = await advanceOrder(database, orderAction[1], status);
     notifyOrders(result.visitId);
-    if (result.status === 'ready' && result.guestSessionHash) {
-      publishEvent(JSON.stringify({ type: 'order_ready', id: result.id }),
-        listener => listener.alerts && listener.visitId === result.visitId &&
-          listener.sessionHash === result.guestSessionHash);
-      void sendPush(database, 'guest', { title: 'Tu pedido está listo', body: `Pedido #${result.id} · Ya te lo llevan a la mesa.`, url: '/', tag: `ready-${result.id}` }, result.guestSessionHash);
+    if (result.status === 'preparing') {
+      await notifyGuests(
+        result.visitId, 'order_preparing', result.id,
+        'Tu pedido está en preparación',
+        `Mesa ${result.table} · El pedido #${result.id} ya está en cocina.`,
+        'preparing', [120, 70, 180], `preparing-${result.id}`,
+      );
     }
     if (result.status === 'ready') {
+      await notifyGuests(
+        result.visitId, 'order_ready', result.id,
+        'Tu pedido está listo',
+        `Mesa ${result.table} · El pedido #${result.id} está listo para llevar.`,
+        'ready', [160, 80, 220], `ready-${result.id}`,
+      );
       notifyStaff('order_ready_for_pickup', {
         id: result.id,
         table: result.table,
@@ -577,16 +601,12 @@ async function route(request, response) {
     if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede corregir este estado.');
     const result = await undoReadyOrder(database, undoReady[1]);
     notifyOrders(result.visitId);
-    if (result.guestSessionHash) {
-      publishEvent(JSON.stringify({ type: 'order_unready', id: result.id }),
-        listener => listener.alerts && listener.visitId === result.visitId &&
-          listener.sessionHash === result.guestSessionHash);
-      void sendPush(database, 'guest', {
-        title: 'Actualización del pedido',
-        body: `El pedido #${result.id} sigue en preparación.`,
-        url: '/', tag: `unready-${result.id}`,
-      }, result.guestSessionHash);
-    }
+    await notifyGuests(
+      result.visitId, 'order_unready', result.id,
+      'El pedido sigue en preparación',
+      `Mesa ${result.table} · El pedido #${result.id} continúa en cocina.`,
+      'preparing', [100, 60, 160], `unready-${result.id}`,
+    );
     notifyStaff('order_unready', {
       id: result.id,
       table: result.table,

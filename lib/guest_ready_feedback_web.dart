@@ -16,11 +16,13 @@ class GuestReadyFeedback {
     }
   }
 
-  void notify() {
+  void notify({bool ready = true}) {
     if (web.document.hidden) return;
     if (web.window.navigator.has('vibrate')) {
       try {
-        web.window.navigator.vibrate([160, 100, 200].jsify()!);
+        web.window.navigator.vibrate(
+          (ready ? [160, 100, 200] : [100, 70, 150]).jsify()!,
+        );
       } on Object {
         // Vibration can be blocked by the browser or device settings.
       }
@@ -28,7 +30,10 @@ class GuestReadyFeedback {
     final audio = _audio;
     if (audio == null || audio.state != 'running') return;
     final start = audio.currentTime;
-    for (final (frequency, offset) in [(660.0, 0.0), (880.0, .17)]) {
+    final notes = ready
+        ? [(660.0, 0.0), (880.0, .17)]
+        : [(440.0, 0.0), (590.0, .15)];
+    for (final (frequency, offset) in notes) {
       final time = start + offset;
       final gain = audio.createGain();
       gain.gain.setValueAtTime(.001, time);

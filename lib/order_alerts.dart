@@ -5,12 +5,18 @@ import 'package:flutter/services.dart';
 
 import 'api.dart';
 import 'staff_alerts_stub.dart'
-    if (dart.library.js_interop) 'staff_alerts_web.dart' as web_alerts;
+    if (dart.library.js_interop) 'staff_alerts_web.dart'
+    as web_alerts;
 
 class OrderAlerts {
   static const _channel = MethodChannel('menuapp/orders');
   StreamSubscription<Map<String, dynamic>>? _subscription;
   String? _session;
+  void Function(Map<String, dynamic>)? _onAlert;
+
+  void onAlert(void Function(Map<String, dynamic>)? callback) {
+    _onAlert = callback;
+  }
 
   void onOpen(VoidCallback? callback) {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
@@ -41,7 +47,7 @@ class OrderAlerts {
     }
     _session = session;
     if (kIsWeb) {
-      web_alerts.startStaffAlerts(api);
+      web_alerts.startStaffAlerts(api, onAlert: _deliver);
       return;
     }
     if (defaultTargetPlatform != TargetPlatform.android) return;
@@ -52,13 +58,16 @@ class OrderAlerts {
     final available = await _invoke('prepare');
     if (!available || _session != session || api.session != session) return;
     _subscription = api.watchAlerts().listen((alert) {
-      if (_session == session &&
-          api.session == session &&
-          alert['type'] != 'order_ready') {
-        unawaited(_invoke('show', alert));
+      if (_session == session && api.session == session) {
+        _deliver(alert);
+        if (alert['type'] != 'order_ready') {
+          unawaited(_invoke('show', alert));
+        }
       }
     }, onError: (Object _) {});
   }
+
+  void _deliver(Map<String, dynamic> alert) => _onAlert?.call(alert);
 
   void stop() {
     web_alerts.stopStaffAlerts();

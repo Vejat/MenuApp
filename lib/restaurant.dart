@@ -44,6 +44,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   void initState() {
     super.initState();
     orderAlerts.onOpen(() => unawaited(openNotification()));
+    orderAlerts.onAlert(showStaffAlert);
     restore();
   }
 
@@ -59,6 +60,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   void dispose() {
     unawaited(tablesSubscription?.cancel());
     orderAlerts.onOpen(null);
+    orderAlerts.onAlert(null);
     orderAlerts.stop();
     username.dispose();
     password.dispose();
@@ -133,6 +135,57 @@ class _RestaurantPageState extends State<RestaurantPage> {
               AlertDetailPage(api: api, type: type, id: id, role: role),
         ),
       );
+  }
+
+  void showStaffAlert(Map<String, dynamic> alert) {
+    if (!mounted || role != 'waiter') return;
+    final type = alert['type'];
+    final table = alert['table'] as String? ?? 'Restaurante';
+    final id = alert['id'];
+    final (icon, text) = switch (type) {
+      'order_ready_for_pickup' => (
+        Icons.room_service_outlined,
+        alert['body'] as String? ?? '$table · Pedido #$id listo para retirar.',
+      ),
+      'order_unready' => (
+        Icons.soup_kitchen_outlined,
+        alert['body'] as String? ?? '$table · Pedido #$id volvió a cocina.',
+      ),
+      'bill_requested' => (
+        Icons.receipt_long_outlined,
+        alert['body'] as String? ?? '$table pidió la cuenta.',
+      ),
+      'waiter_called' => (
+        Icons.notifications_active_outlined,
+        alert['body'] as String? ?? '$table solicita asistencia.',
+      ),
+      'kitchen_help' => (
+        Icons.support_agent,
+        alert['body'] as String? ?? 'Cocina solicita apoyo.',
+      ),
+      'product_unavailable' => (
+        Icons.inventory_2_outlined,
+        alert['body'] as String? ?? 'Cocina informó un producto agotado.',
+      ),
+      _ => (null, null),
+    };
+    if (icon == null || text == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 8),
+        content: Row(
+          children: [
+            Icon(icon, color: Theme.of(context).colorScheme.onInverseSurface),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text)),
+          ],
+        ),
+        action: type == 'order_ready_for_pickup'
+            ? SnackBarAction(label: 'Ver mesas', onPressed: startTables)
+            : null,
+      ),
+    );
   }
 
   Future<void> login() async {
@@ -245,8 +298,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
   List<Map<String, dynamic>> _orderedTables(List<Map<String, dynamic>> rows) {
     int priority(Map<String, dynamic> table) {
       if ((table['callCount'] as num? ?? 0) > 0) return 0;
-      if (table['status'] == 'bill_requested') return 1;
-      if ((table['readyCount'] as num? ?? 0) > 0) return 2;
+      if ((table['readyCount'] as num? ?? 0) > 0) return 1;
+      if (table['status'] == 'bill_requested') return 2;
       if (table['status'] == null) return 4;
       return 3;
     }
@@ -285,18 +338,34 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final fixedUrl = table['tableQrUrl'] as String?;
     final url = fixedUrl ?? table['qrUrl'] as String?;
     final status = table['status'] as String?;
+    final ready = (table['readyCount'] as num? ?? 0).toInt();
     final colors = Theme.of(context).colorScheme;
-    final (state, accent) = switch (status) {
-      'open' => ('Ocupada', colors.occupied),
-      'bill_requested' => ('Pide la cuenta', colors.warning),
-      'paid' => ('Pagada', colors.success),
-      _ => ('Libre', colors.onSurfaceVariant),
-    };
+    final (state, accent) = ready > 0
+        ? (
+            '$ready ${ready == 1 ? 'pedido listo' : 'pedidos listos'} · retirar',
+            colors.success,
+          )
+        : switch (status) {
+            'open' => ('Ocupada', colors.occupied),
+            'bill_requested' => ('Pide la cuenta', colors.warning),
+            'paid' => ('Pagada', colors.success),
+            _ => ('Libre', colors.onSurfaceVariant),
+          };
     return Card(
+      color: ready > 0 ? colors.primaryContainer : null,
       child: Column(
         children: [
           ListTile(
-            leading: const Icon(Icons.table_restaurant_outlined),
+            leading: Badge(
+              isLabelVisible: ready > 0,
+              label: Text('$ready'),
+              child: Icon(
+                ready > 0
+                    ? Icons.room_service_outlined
+                    : Icons.table_restaurant_outlined,
+                color: ready > 0 ? colors.success : null,
+              ),
+            ),
             title: Text(label),
             subtitle: StatusLabel(state, color: accent),
           ),
@@ -441,7 +510,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     subtitle: Text(
                       '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
                     ),
-                    trailing: const Icon(Icons.chevron_right),
+                    trailing: readyOrderCount > 0
+                        ? Badge(
+                            label: Text('$readyOrderCount listos'),
+                            child: const Icon(Icons.room_service_outlined),
+                          )
+                        : const Icon(Icons.chevron_right),
                     onTap: busy ? null : startTables,
                   ),
                 ),

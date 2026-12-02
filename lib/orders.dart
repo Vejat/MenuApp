@@ -367,6 +367,7 @@ class OrdersPage extends StatefulWidget {
     this.account = false,
     this.embedded = false,
     this.table,
+    this.visitId,
     this.role,
   });
 
@@ -375,6 +376,7 @@ class OrdersPage extends StatefulWidget {
   final bool account;
   final bool embedded;
   final String? table;
+  final String? visitId;
   final String? role;
 
   @override
@@ -516,7 +518,28 @@ class _OrdersPageState extends State<OrdersPage> {
     return widget.embedded
         ? feed
         : Scaffold(
-            appBar: AppBar(title: Text(title)),
+            appBar: AppBar(
+              title: Text(title),
+              actions: [
+                if (widget.staff &&
+                    widget.role == 'waiter' &&
+                    widget.table != null &&
+                    widget.visitId != null)
+                  IconButton(
+                    tooltip: 'Agregar pedido',
+                    icon: const Icon(Icons.add),
+                    onPressed: () => Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => StaffOrderPage(
+                          api: widget.api,
+                          visitId: widget.visitId!,
+                          table: widget.table!,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             body: ScreenColumn(child: feed),
           );
   }
@@ -776,12 +799,17 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
       'waiter_called' => 'Llamada al mesero',
       'kitchen_help' => 'Aviso de cocina',
       'product_unavailable' => 'Producto agotado',
+      'kitchen_help_acknowledged' => 'Apoyo en camino',
+      'product_stockout_acknowledged' => 'Producto agotado informado',
+      'bill_reopened' => 'Cuenta reabierta',
       _ => 'Pago confirmado',
     };
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ScreenColumn(
-        child: widget.type == 'product_unavailable'
+        child:
+            widget.type == 'product_unavailable' ||
+                widget.type == 'product_stockout_acknowledged'
             ? FutureBuilder<Map<String, dynamic>>(
                 future: stockout,
                 builder: (context, snapshot) {
@@ -826,8 +854,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                             'Aviso atendido por ${stockout['acknowledgedBy']}.',
                           ),
                         )
-                      else if (widget.role == 'waiter' ||
-                          widget.role == 'admin')
+                      else if (widget.type == 'product_unavailable' &&
+                          (widget.role == 'waiter' || widget.role == 'admin'))
                         Padding(
                           padding: const EdgeInsets.only(top: 16),
                           child: FilledButton.icon(
@@ -874,7 +902,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
               )
             : widget.type == 'payment_confirmed'
             ? FutureBuilder(future: payment, builder: buildPayment)
-            : widget.type == 'kitchen_help'
+            : widget.type == 'kitchen_help' ||
+                  widget.type == 'kitchen_help_acknowledged'
             ? FutureBuilder(future: kitchenCall, builder: buildKitchenHelp)
             : StreamBuilder(stream: updates, builder: buildActiveDetail),
       ),
@@ -1039,8 +1068,10 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                 if (done)
                   const StatusLabel('Resuelto por cocina', color: Colors.green)
                 else if (attendedCall || call['attendedAt'] != null)
-                  const StatusLabel(
-                    'Ya avisaste que vas a cocina.',
+                  StatusLabel(
+                    widget.role == 'kitchen'
+                        ? 'El garzón ya va a cocina.'
+                        : 'Ya avisaste que vas a cocina.',
                     color: Colors.green,
                   )
                 else

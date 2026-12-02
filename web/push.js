@@ -12,8 +12,19 @@ window.menuAppPlayStaffAlert = type => {
     order_ready_for_pickup: [740, 0.11, 0.06, 980, 0.13],
     order_unready: [440, 0.18], kitchen_help: [520, 0.12, 0.06, 390, 0.2],
     product_unavailable: [390, 0.18, 0.07, 330, 0.2], waiter_called: [880, 0.12],
-    bill_requested: [590, 0.12, 0.06, 740, 0.13], payment_confirmed: [740, 0.1, 0.05, 880, 0.1, 0.05, 1040, 0.16]
+    bill_requested: [590, 0.12, 0.06, 740, 0.13], payment_confirmed: [740, 0.1, 0.05, 880, 0.1, 0.05, 1040, 0.16],
+    kitchen_help_acknowledged: [700, 0.1, 0.06, 820, 0.12],
+    product_stockout_acknowledged: [520, 0.1, 0.06, 660, 0.12],
+    bill_reopened: [500, 0.16, 0.08, 390, 0.2]
   }[type] || [660, 0.12];
+  const vibrations = {
+    new_order: [180, 80, 180], order_ready_for_pickup: [120, 50, 220],
+    order_unready: [80, 60, 80, 60, 180], waiter_called: [100, 60, 100],
+    bill_requested: [220, 80, 220], payment_confirmed: [100, 50, 100, 50, 240],
+    kitchen_help: [160, 60, 160, 60, 260], product_unavailable: [280, 100, 280],
+    kitchen_help_acknowledged: [120, 60, 220],
+    product_stockout_acknowledged: [100, 50, 180], bill_reopened: [300, 80, 160]
+  }[type] || [160, 80, 160];
   try {
     if (staffAlertAudio?.state === 'running') {
       const now = staffAlertAudio.currentTime;
@@ -31,7 +42,7 @@ window.menuAppPlayStaffAlert = type => {
         offset += patterns[i + 1] + (patterns[i + 2] || 0);
       }
     }
-    navigator.vibrate?.(type === 'kitchen_help' ? [150,70,150,70,260] : [160,90,160]);
+    navigator.vibrate?.(vibrations);
   } catch (_) { /* audio/vibration are optional browser capabilities */ }
 };
 window.menuAppEnablePush = async token => {

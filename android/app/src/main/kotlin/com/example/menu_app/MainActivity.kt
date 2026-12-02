@@ -17,21 +17,13 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val alertAction = "com.example.menu_app.OPEN_ALERT"
     private var ordersChannel: MethodChannel? = null
-    private val serviceChannel = "incoming_orders"
-    private val waiterChannel = "waiter_calls"
-    private val billChannel = "bills_requested"
-    private val paymentChannel = "payments_confirmed"
-    private val kitchenHelpChannel = "kitchen_help_v1"
-    private val stockoutChannel = "stock_out_v1"
     private val serviceVibration = longArrayOf(0, 180, 90, 220)
-    private val paymentVibration = longArrayOf(0, 100, 75, 100, 75, 260)
-    private val paymentSound get() = Uri.parse("android.resource://$packageName/raw/payment_confirmed")
-    private val billSound get() = Uri.parse("android.resource://$packageName/raw/bill_requested")
-    private val orderSound get() = Uri.parse("android.resource://$packageName/raw/new_order")
-    private val waiterSound get() = Uri.parse("android.resource://$packageName/raw/waiter_bell")
-    private val kitchenHelpSound get() = Uri.parse("android.resource://$packageName/raw/waiter_bell")
-    private val stockoutSound get() = Uri.parse("android.resource://$packageName/raw/new_order")
     private val notificationManager get() = getSystemService(NotificationManager::class.java)
+    private val alertTypes = listOf(
+        "new_order", "order_ready_for_pickup", "order_unready", "waiter_called",
+        "bill_requested", "payment_confirmed", "kitchen_help", "product_unavailable",
+        "kitchen_help_acknowledged", "product_stockout_acknowledged", "bill_reopened"
+    )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -53,12 +45,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "prepare" -> {
                     if (Build.VERSION.SDK_INT >= 26) {
-                        createChannel(serviceChannel, "Pedidos nuevos", orderSound, serviceVibration)
-                        createChannel(waiterChannel, "Llamadas al mesero", waiterSound, serviceVibration)
-                        createChannel(billChannel, "Solicitudes de pago", billSound, serviceVibration)
-                        createChannel(paymentChannel, "Pagos confirmados", paymentSound, paymentVibration)
-                        createChannel(kitchenHelpChannel, "Avisos de cocina", kitchenHelpSound, serviceVibration)
-                        createChannel(stockoutChannel, "Productos agotados", stockoutSound, paymentVibration)
+                        alertTypes.forEach { type ->
+                            val sound = alertSound(type)
+                            createChannel("${type}_v2", alertTitle(type), sound, alertVibration(type))
+                        }
                     }
                     val preferences = getPreferences(MODE_PRIVATE)
                     if (Build.VERSION.SDK_INT >= 33 &&
@@ -99,28 +89,69 @@ class MainActivity : FlutterActivity() {
         notificationManager.createNotificationChannel(channel)
     }
 
+    private fun alertTitle(type: String) = when (type) {
+        "new_order" -> "Nuevo pedido"
+        "order_ready_for_pickup" -> "Pedido listo para retirar"
+        "order_unready" -> "Pedido vuelve a preparación"
+        "bill_requested" -> "Cuenta solicitada"
+        "payment_confirmed" -> "Pago confirmado"
+        "waiter_called" -> "Llamada del cliente"
+        "kitchen_help" -> "Apoyo solicitado por cocina"
+        "product_unavailable" -> "Producto agotado"
+        "kitchen_help_acknowledged" -> "Garzón en camino"
+        "product_stockout_acknowledged" -> "Producto agotado informado"
+        "bill_reopened" -> "Cuenta reabierta"
+        else -> "Aviso de MenuApp"
+    }
+
+    private fun alertSound(type: String): Uri {
+        val resource = when (type) {
+            "new_order" -> "new_order"
+            "order_ready_for_pickup" -> "alert_ready"
+            "order_unready" -> "alert_unready"
+            "waiter_called" -> "alert_call"
+            "bill_requested" -> "bill_requested"
+            "payment_confirmed" -> "payment_confirmed"
+            "kitchen_help" -> "alert_help"
+            "product_unavailable" -> "alert_stockout"
+            "kitchen_help_acknowledged", "product_stockout_acknowledged" -> "alert_ack"
+            else -> "alert_reopened"
+        }
+        return Uri.parse("android.resource://$packageName/raw/$resource")
+    }
+
+    private fun alertVibration(type: String) = when (type) {
+        "payment_confirmed" -> longArrayOf(0, 100, 70, 100, 70, 260)
+        "kitchen_help" -> longArrayOf(0, 160, 60, 160, 60, 260)
+        "product_unavailable" -> longArrayOf(0, 280, 100, 280)
+        "order_unready" -> longArrayOf(0, 80, 60, 80, 60, 180)
+        "bill_requested" -> longArrayOf(0, 220, 80, 220)
+        "bill_reopened" -> longArrayOf(0, 300, 80, 160)
+        else -> serviceVibration
+    }
+
+    private fun alertIcon(type: String): Int {
+        val name = when (type) {
+            "new_order" -> "ic_notice_order"
+            "order_ready_for_pickup" -> "ic_notice_ready"
+            "order_unready" -> "ic_notice_unready"
+            "waiter_called" -> "ic_notice_call"
+            "bill_requested" -> "ic_notice_bill"
+            "payment_confirmed" -> "ic_notice_payment"
+            "kitchen_help" -> "ic_notice_help"
+            "product_unavailable" -> "ic_notice_stockout"
+            "bill_reopened" -> "ic_notice_reopen"
+            else -> "ic_notice_ack"
+        }
+        return resources.getIdentifier(name, "drawable", packageName)
+    }
+
     private fun showAlert(type: String, id: String, table: String, body: String?) {
         if (!notificationManager.areNotificationsEnabled()) return
-        val title = when (type) {
-            "new_order" -> "Nuevo pedido"
-            "order_ready_for_pickup" -> "Pedido listo para retirar"
-            "order_unready" -> "Pedido vuelve a preparación"
-            "bill_requested" -> "Pago solicitado"
-            "payment_confirmed" -> "Pago confirmado"
-            "waiter_called" -> "Llamada al mesero"
-            "kitchen_help" -> "La cocina necesita apoyo"
-            "product_unavailable" -> "Producto agotado"
-            else -> return
-        }
-        val channel = when (type) {
-            "bill_requested" -> billChannel
-            "payment_confirmed" -> paymentChannel
-            "waiter_called" -> waiterChannel
-            "kitchen_help" -> kitchenHelpChannel
-            "product_unavailable" -> stockoutChannel
-            else -> serviceChannel
-        }
-        val detail = when (type) {
+        if (type !in alertTypes) return
+        val title = alertTitle(type)
+        val channel = "${type}_v2"
+        val detail = body ?: when (type) {
             "new_order" -> "$table · Pedido #$id"
             "order_ready_for_pickup" -> "$table · Pedido #$id"
             "order_unready" -> "$table · Pedido #$id"
@@ -128,6 +159,9 @@ class MainActivity : FlutterActivity() {
             "waiter_called" -> "$table · El cliente solicita asistencia"
             "kitchen_help" -> "$table · Revisa el aviso de cocina"
             "product_unavailable" -> body ?: "$table · Revisa la disponibilidad"
+            "bill_reopened" -> "$table · Revisa la cuenta reabierta"
+            "kitchen_help_acknowledged" -> "$table · El garzón va a cocina"
+            "product_stockout_acknowledged" -> "$table · Servicio recibió el aviso"
             else -> "$table · El cliente solicita pagar"
         }
         val target = Uri.Builder().scheme("menuapp-alert").authority(type).appendPath(id).build()
@@ -137,18 +171,12 @@ class MainActivity : FlutterActivity() {
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, channel)
         } else {
-            val sound = when (channel) {
-                billChannel -> billSound
-                paymentChannel -> paymentSound
-                waiterChannel -> waiterSound
-                else -> orderSound
-            }
             Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
-                .setSound(sound)
-                .setVibrate(if (channel == paymentChannel) paymentVibration else serviceVibration)
+                .setSound(alertSound(type))
+                .setVibrate(alertVibration(type))
         }
         notificationManager.notify("$type:$id", 0, builder
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(alertIcon(type).takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(detail)
             .setCategory(Notification.CATEGORY_EVENT)

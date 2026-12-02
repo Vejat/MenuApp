@@ -117,8 +117,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'waiter_called' ||
       'kitchen_help' => int.tryParse(id ?? '') != null,
       'product_unavailable' => int.tryParse(id ?? '') != null,
+      'kitchen_help_acknowledged' ||
+      'product_stockout_acknowledged' => int.tryParse(id ?? '') != null,
       'bill_requested' ||
-      'payment_confirmed' => RegExp(r'^[a-f0-9-]{36}$').hasMatch(id ?? ''),
+      'payment_confirmed' ||
+      'bill_reopened' => RegExp(r'^[a-f0-9-]{36}$').hasMatch(id ?? ''),
       _ => false,
     };
     if (!valid || id == null || type == null) return;
@@ -289,28 +292,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'paid' => ('Pagada', colors.success),
       _ => ('Libre', colors.onSurfaceVariant),
     };
-    final orders = (table['orderCount'] as num? ?? 0).toInt();
-    final ready = (table['readyCount'] as num? ?? 0).toInt();
-    final inProgress = (table['inProgressCount'] as num? ?? 0).toInt();
-    final calls = (table['callCount'] as num? ?? 0).toInt();
     return Card(
       child: Column(
         children: [
           ListTile(
             leading: const Icon(Icons.table_restaurant_outlined),
             title: Text(label),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                StatusLabel(state, color: accent),
-                if (status != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '$orders pedidos${ready > 0 ? ' · $ready listos' : ''}${inProgress > 0 ? ' · $inProgress en cocina' : ''}${calls > 0 ? ' · $calls llamadas' : ''}',
-                  ),
-                ],
-              ],
-            ),
+            subtitle: StatusLabel(state, color: accent),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -348,28 +336,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                           api: api,
                           staff: true,
                           table: label,
+                          visitId: table['visitId'] as String?,
                           role: role,
                         ),
                       ),
                     ),
                     child: const Text('Ver pedidos'),
-                  ),
-                if (status == 'open' && table['visitId'] != null)
-                  FilledButton.tonalIcon(
-                    onPressed: () async {
-                      final added = await Navigator.of(context).push<bool>(
-                        MaterialPageRoute(
-                          builder: (_) => StaffOrderPage(
-                            api: api,
-                            visitId: table['visitId'] as String,
-                            table: label,
-                          ),
-                        ),
-                      );
-                      if (added == true) await run(refresh);
-                    },
-                    icon: const Icon(Icons.add_shopping_cart),
-                    label: const Text('Tomar pedido'),
                   ),
               ],
             ),
@@ -385,12 +357,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
         : null,
     child: ListTile(
       leading: const _TileIcon(Icons.account_balance_wallet_outlined),
-      title: const Text('Cobros y cuentas'),
-      subtitle: Text(
-        billCount == 0
-            ? 'No hay mesas esperando la cuenta'
-            : '$billCount ${billCount == 1 ? 'mesa espera' : 'mesas esperan'} cobro',
-      ),
+      title: const Text('Cuentas'),
       trailing: billCount > 0
           ? Badge(label: Text('$billCount'))
           : const Icon(Icons.chevron_right),
@@ -467,28 +434,34 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _ => 'Panel de garzón',
               }),
               if (role == 'waiter') ...[
-                const SectionHeading('Salón y clientes'),
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.table_restaurant_outlined),
                     title: const Text('Mesas'),
                     subtitle: Text(
-                      '${tables.where((table) => table['status'] != null).length} ocupadas · ${tables.where((table) => table['status'] == null).length} libres${waiterCallCount == 0 ? '' : ' · $waiterCallCount llamadas'}',
+                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: busy ? null : startTables,
                   ),
                 ),
-                const SectionHeading('Pedidos y entregas'),
+                Card(
+                  child: ListTile(
+                    leading: const _TileIcon(Icons.support_agent),
+                    title: const Text('Avisos de cocina'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => KitchenRequestsPage(api: api),
+                      ),
+                    ),
+                  ),
+                ),
+                _accountsCard(),
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.receipt_long_outlined),
                     title: const Text('Pedidos'),
-                    subtitle: Text(
-                      readyOrderCount == 0
-                          ? '$inProgressOrderCount pedidos en cocina · seguimiento por mesa'
-                          : '$readyOrderCount listos para entregar · $inProgressOrderCount en cocina',
-                    ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
@@ -498,24 +471,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
                 ),
-                const SectionHeading('Coordinación con cocina'),
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(Icons.support_agent),
-                    title: const Text('Avisos de cocina'),
-                    subtitle: const Text(
-                      'Solicitudes de ayuda y productos agotados',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => KitchenRequestsPage(api: api),
-                      ),
-                    ),
-                  ),
-                ),
-                const SectionHeading('Cobros'),
-                _accountsCard(),
               ] else ...[
                 if (role == 'admin')
                   Card(

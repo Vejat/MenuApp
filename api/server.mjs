@@ -57,6 +57,9 @@ function notifyStaff(type, { id, table, body }) {
     payment_confirmed: ['admin', 'cashier'],
     kitchen_help: ['waiter'],
     product_unavailable: ['admin', 'waiter'],
+    kitchen_help_acknowledged: ['kitchen'],
+    product_stockout_acknowledged: ['kitchen'],
+    bill_reopened: ['admin', 'cashier'],
   })[type] ?? [];
   publishEvent(JSON.stringify({ type, id, table, body }), listener =>
     listener.alerts && !listener.visitId && recipients.includes(listener.role));
@@ -67,6 +70,9 @@ function notifyStaff(type, { id, table, body }) {
     waiter_called: 'Llamaron al mesero', payment_confirmed: 'Pago confirmado',
     kitchen_help: 'La cocina necesita apoyo',
     product_unavailable: 'Producto agotado',
+    kitchen_help_acknowledged: 'Garzón en camino',
+    product_stockout_acknowledged: 'Producto agotado informado',
+    bill_reopened: 'Cuenta reabierta',
   };
   const vibrations = {
     new_order: [180, 90, 180],
@@ -77,11 +83,22 @@ function notifyStaff(type, { id, table, body }) {
     waiter_called: [160, 90, 160],
     bill_requested: [180, 90, 180],
     payment_confirmed: [100, 70, 100, 70, 260],
+    kitchen_help_acknowledged: [180, 80, 180],
+    product_stockout_acknowledged: [130, 70, 130],
+    bill_reopened: [500, 100, 380],
+  };
+  const icons = {
+    new_order: 'new-order', order_ready_for_pickup: 'ready', order_unready: 'preparing',
+    bill_requested: 'bill', waiter_called: 'call', payment_confirmed: 'payment',
+    kitchen_help: 'kitchen-help', product_unavailable: 'stockout',
+    kitchen_help_acknowledged: 'help-ack', product_stockout_acknowledged: 'stockout-ack',
+    bill_reopened: 'bill-reopened',
   };
   void sendPush(database, 'staff', {
     title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
     body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
     type,
+    icon: `/icons/alerts/${icons[type] ?? 'notice'}.svg`,
     vibration: vibrations[type] ?? [180, 100, 180],
     url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
     tag: `${type}-${id}`,
@@ -283,8 +300,12 @@ async function route(request, response) {
   if (method === 'POST' && guestActionRoute) {
     const result = await guestAction(database, digest(bearer(request)), guestActionRoute[1], await readBody(request));
     notifyOrders(result.id);
-    if (result.billRequested) notifyStaff('bill_requested', result);
-    if (result.callId != null) notifyStaff('waiter_called', { id: result.callId, table: result.table });
+    if (result.billRequested) notifyStaff('bill_requested', {
+      ...result, body: `${result.table} · El cliente pidió la cuenta.`,
+    });
+    if (result.callId != null) notifyStaff('waiter_called', {
+      id: result.callId, table: result.table, body: `${result.table} · El cliente necesita asistencia.`,
+    });
     return {};
   }
   const staffActionRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(attend|review|reopen|pay)$/i.exec(path);
@@ -323,7 +344,13 @@ async function route(request, response) {
     const allowed = ({ attend: ['admin', 'waiter'], review: ['admin', 'waiter'], reopen: ['admin', 'cashier', 'waiter'], pay: ['admin', 'cashier', 'waiter'] })[action.toLowerCase()];
     if (!allowed.includes(role)) throw new ApiError(403, 'Tu perfil no puede realizar esta acción.');
     const payment = await staffVisitAction(database, visitId, action.toLowerCase(), await readBody(request), username);
-    if (payment) notifyStaff('payment_confirmed', payment);
+    if (payment?.total != null) notifyStaff('payment_confirmed', {
+      ...payment,
+      body: `${payment.table} · ${payment.actor} cobró $${new Intl.NumberFormat('es-CL').format(payment.total)} (${({ cash: 'efectivo', card: 'tarjeta', transfer: 'transferencia' })[payment.method] ?? payment.method}). Mesa liberada.`,
+    });
+    if (payment && action.toLowerCase() === 'reopen') notifyStaff('bill_reopened', {
+      ...payment, body: `${payment.table} · ${payment.actor} reabrió la cuenta.`,
+    });
     if (action.toLowerCase() === 'pay') publishClose(visitId);
     else notifyOrders(visitId);
     return {};
@@ -411,7 +438,7 @@ async function route(request, response) {
   }
   if (method === 'GET' && (path === '/staff/kitchen/stockouts' || path === '/staff/kitchen/stockouts/events')) {
     const { role } = await staffAccount(request);
-    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede revisar productos agotados.');
+    if (!['admin', 'waiter', 'kitchen'].includes(role)) throw new ApiError(403, 'Este perfil no puede revisar productos agotados.');
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
     const { rows } = await database.query(
       `SELECT id, product_id AS "productId", product_name AS name, category,
@@ -424,7 +451,7 @@ async function route(request, response) {
   const kitchenStockout = /^\/staff\/kitchen\/stockouts\/([1-9][0-9]{0,8})$/.exec(path);
   if (method === 'GET' && kitchenStockout) {
     const { role } = await staffAccount(request);
-    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede ver este aviso.');
+    if (!['admin', 'waiter', 'kitchen'].includes(role)) throw new ApiError(403, 'Este perfil no puede ver este aviso.');
     const { rows } = await database.query(
       `SELECT id, product_id AS "productId", product_name AS name, category,
         reported_by AS "reportedBy", reported_at AS "reportedAt",
@@ -438,12 +465,13 @@ async function route(request, response) {
   if (method === 'POST' && stockoutAction) {
     const { username, role } = await staffAccount(request);
     if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede confirmar este aviso.');
-    const { rowCount } = await database.query(
+    const { rows } = await database.query(
       `UPDATE kitchen_stockouts SET acknowledged_by = COALESCE(acknowledged_by, $2),
         acknowledged_at = COALESCE(acknowledged_at, now())
-       WHERE id = $1 AND resolved_at IS NULL`, [stockoutAction[1], username],
+       WHERE id = $1 AND resolved_at IS NULL RETURNING product_name AS name`, [stockoutAction[1], username],
     );
-    if (!rowCount) throw new ApiError(409, 'El aviso ya fue resuelto.');
+    if (!rows.length) throw new ApiError(409, 'El aviso ya fue resuelto.');
+    notifyStaff('product_stockout_acknowledged', { id: stockoutAction[1], table: 'Carta', body: `${username} avisó al servicio que ${rows[0].name} está agotado.` });
     notifyOrders(null);
     return {};
   }
@@ -463,7 +491,7 @@ async function route(request, response) {
   const kitchenCall = /^\/staff\/kitchen\/help\/([1-9][0-9]{0,8})(?:\/(attend|resolve))?$/.exec(path);
   if (kitchenCall && method === 'GET') {
     const { role } = await staffAccount(request);
-    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede ver este aviso.');
+    if (!['admin', 'waiter', 'kitchen'].includes(role)) throw new ApiError(403, 'Este perfil no puede ver este aviso.');
     const { rows } = await database.query(
       `SELECT id, reason, details, order_id AS "orderId", table_label AS "table",
         requested_at AS "requestedAt", attended_at AS "attendedAt", resolved_at AS "resolvedAt"
@@ -473,18 +501,23 @@ async function route(request, response) {
     return { call: rows[0] };
   }
   if (kitchenCall && method === 'POST' && kitchenCall[2]) {
-    const { role } = await staffAccount(request);
+    const { role, username } = await staffAccount(request);
     const action = kitchenCall[2];
     if ((action === 'attend' && !['admin', 'waiter'].includes(role)) ||
         (action === 'resolve' && role !== 'kitchen')) {
       throw new ApiError(403, 'Tu perfil no puede actualizar este aviso.');
     }
     const column = action === 'attend' ? 'attended_at' : 'resolved_at';
-    const { rowCount } = await database.query(
-      `UPDATE kitchen_calls SET ${column} = COALESCE(${column}, now()) WHERE id = $1 AND resolved_at IS NULL`,
+    const { rows } = await database.query(
+      `UPDATE kitchen_calls SET ${column} = COALESCE(${column}, now()) WHERE id = $1 AND resolved_at IS NULL
+       RETURNING id, table_label AS table, order_id AS "orderId"`,
       [kitchenCall[1]],
     );
-    if (!rowCount) throw new ApiError(409, 'Este aviso ya fue resuelto.');
+    if (!rows.length) throw new ApiError(409, 'Este aviso ya fue resuelto.');
+    if (action === 'attend') notifyStaff('kitchen_help_acknowledged', {
+      id: rows[0].id, table: rows[0].table ?? 'Cocina',
+      body: `${username} va a cocina${rows[0].orderId ? ` · Pedido #${rows[0].orderId}` : ''}.`,
+    });
     notifyOrders(null);
     return {};
   }

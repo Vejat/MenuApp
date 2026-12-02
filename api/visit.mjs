@@ -146,7 +146,7 @@ export function staffVisitAction(database, visitId, action, body, username) {
       case 'reopen':
         if (visit.status !== 'bill_requested') throw new ApiError(409, 'La cuenta ya cambió.');
         await client.query("UPDATE visits SET status = 'open', bill_method = NULL, bill_total = NULL WHERE id = $1", [visitId]);
-        break;
+        return { id: visitId, table: visit.label, actor: username };
       case 'pay':
         if (visit.status === 'paid' && body.total === Number(visit.bill_total) && body.method === visit.bill_method) break;
         if (visit.status !== 'bill_requested' || body.total !== Number(visit.bill_total) ||
@@ -159,7 +159,7 @@ export function staffVisitAction(database, visitId, action, body, username) {
           "UPDATE visits SET status = 'closed', paid_at = now(), paid_by = $2 WHERE id = $1",
           [visitId, username],
         );
-        return { id: visitId, table: visit.label };
+        return { id: visitId, table: visit.label, total: Number(visit.bill_total), method: visit.bill_method, actor: username };
     }
   });
 }

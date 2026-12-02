@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
@@ -31,6 +33,330 @@ String _orderTime(BuildContext context, Map<String, dynamic> order) {
   final time = DateTime.parse(order['createdAt'] as String).toLocal();
   return MaterialLocalizations.of(context)
       .formatTimeOfDay(TimeOfDay.fromDateTime(time));
+}
+
+class StaffOrderPage extends StatefulWidget {
+  const StaffOrderPage({
+    super.key,
+    required this.api,
+    required this.visitId,
+    required this.table,
+  });
+
+  final Api api;
+  final String visitId;
+  final String table;
+
+  @override
+  State<StaffOrderPage> createState() => _StaffOrderPageState();
+}
+
+class _StaffOrderPageState extends State<StaffOrderPage> {
+  late Future<List<Product>> products = loadProducts();
+  final quantities = <int, int>{};
+  String? category;
+  bool sending = false;
+  bool refreshCatalogRequired = false;
+  String? error;
+  String requestKey = _newRequestKey();
+
+  static String _newRequestKey() => List.generate(
+    32,
+    (_) => Random.secure().nextInt(16).toRadixString(16),
+  ).join();
+
+  Future<List<Product>> loadProducts() async {
+    final result = await widget.api.request('/staff/catalog');
+    return (result['products'] as List).cast<Product>();
+  }
+
+  void changeQuantity(int id, int amount) {
+    final next = (quantities[id] ?? 0) + amount;
+    if (next > 99) return;
+    if (amount > 0 && !quantities.containsKey(id) && quantities.length >= 50) {
+      setState(
+        () => error = 'Un pedido puede incluir hasta 50 productos distintos.',
+      );
+      return;
+    }
+    setState(() {
+      if (next <= 0) {
+        quantities.remove(id);
+      } else {
+        quantities[id] = next;
+      }
+      requestKey = _newRequestKey();
+      error = null;
+    });
+  }
+
+  Future<void> submit(List<Product> all) async {
+    if (quantities.isEmpty || sending) return;
+    setState(() {
+      sending = true;
+      error = null;
+      refreshCatalogRequired = false;
+    });
+    try {
+      final result = await widget.api.request(
+        '/staff/visits/${widget.visitId}/orders',
+        body: {
+          'key': requestKey,
+          'lines': [
+            for (final entry in quantities.entries)
+              {
+                'id': entry.key,
+                'quantity': entry.value,
+                'price':
+                    (all.firstWhere((item) => item['id'] == entry.key)['price']
+                            as num)
+                        .toInt(),
+              },
+          ],
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Pedido #${result['id']} enviado a cocina.')),
+      );
+      Navigator.pop(context, true);
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          error = apiMessage(failure);
+          refreshCatalogRequired =
+              failure is ApiException && failure.status == 409;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text('Nuevo pedido · ${widget.table}')),
+    body: FutureBuilder<List<Product>>(
+      future: products,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(apiMessage(snapshot.error)),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () => setState(() => products = loadProducts()),
+                  child: const Text('Recargar carta'),
+                ),
+              ],
+            ),
+          );
+        }
+        final all = snapshot.data;
+        if (all == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final categories =
+            all.map((item) => item['category'] as String).toSet().toList()
+              ..sort();
+        final shown = all.where(
+          (item) => category == null || item['category'] == category,
+        );
+        final total = all.fold<int>(
+          0,
+          (sum, item) =>
+              sum +
+              ((item['price'] as num).toInt() *
+                  (quantities[item['id'] as int] ?? 0)),
+        );
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Carta disponible',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: const Text('Todo'),
+                      selected: category == null,
+                      onSelected: (_) => setState(() => category = null),
+                    ),
+                  ),
+                  for (final item in categories)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: ChoiceChip(
+                        label: Text(item),
+                        selected: category == item,
+                        onSelected: (_) => setState(() => category = item),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                children: [
+                  if (shown.isEmpty)
+                    const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('No hay productos disponibles.'),
+                      ),
+                    ),
+                  for (final product in shown)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    product['name'] as String,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    clp((product['price'] as num).toInt()),
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .price,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if ((product['allergens'] as String? ?? '')
+                                      .isNotEmpty)
+                                    Text(
+                                      'Alérgenos: ${product['allergens']}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  changeQuantity(product['id'] as int, -1),
+                              icon: const Icon(Icons.remove_circle_outline),
+                              tooltip: 'Quitar uno',
+                            ),
+                            SizedBox(
+                              width: 24,
+                              child: Text(
+                                '${quantities[product['id']] ?? 0}',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  changeQuantity(product['id'] as int, 1),
+                              icon: const Icon(Icons.add_circle_outline),
+                              tooltip: 'Agregar uno',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    if (refreshCatalogRequired)
+                      TextButton.icon(
+                        onPressed: () => setState(() {
+                          quantities.clear();
+                          requestKey = _newRequestKey();
+                          refreshCatalogRequired = false;
+                          error = null;
+                          products = loadProducts();
+                        }),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text(
+                          'Actualizar carta y vaciar el pedido',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${quantities.values.fold<int>(0, (sum, q) => sum + q)} productos',
+                            style: Theme.of(context).textTheme.labelLarge,
+                          ),
+                          Text(
+                            clp(total),
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ],
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: sending || quantities.isEmpty
+                          ? null
+                          : () => submit(all),
+                      icon: sending
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.send),
+                      label: Text(sending ? 'Enviando' : 'Enviar a cocina'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
 }
 
 class OrdersPage extends StatefulWidget {
@@ -89,6 +415,21 @@ class _OrdersPageState extends State<OrdersPage> {
               (order) => widget.table == null || order['table'] == widget.table,
             )
             .toList();
+        if (widget.staff && widget.role == 'waiter') {
+          int priority(Object? status) => switch (status) {
+            'ready' => 0,
+            'preparing' => 1,
+            'received' => 2,
+            _ => 3,
+          };
+          orders.sort((a, b) {
+            final byStatus = priority(a['status'])
+                .compareTo(priority(b['status']));
+            if (byStatus != 0) return byStatus;
+            return DateTime.parse(a['createdAt'] as String)
+                .compareTo(DateTime.parse(b['createdAt'] as String));
+          });
+        }
         final visits = (snapshot.data?['visits'] as List? ?? const [])
             .cast<Map<String, dynamic>>();
         final summary = snapshot.data?['summary'] as Map<String, dynamic>?;
@@ -147,6 +488,7 @@ class _OrdersPageState extends State<OrdersPage> {
                   api: widget.api,
                   visit: visit,
                   staff: true,
+                  role: widget.role,
                   alertsOnly: true,
                 ),
             if (widget.staff && widget.account && visibleVisits.isEmpty)
@@ -227,6 +569,7 @@ class _OrdersPageState extends State<OrdersPage> {
             api: widget.api,
             visit: visit,
             staff: true,
+            role: widget.role,
             showSummary: false,
           ),
         ],
@@ -241,6 +584,9 @@ class _OrdersPageState extends State<OrdersPage> {
     }
     final sorted = groups.entries.toList();
     sorted.sort((a, b) {
+      final aReady = a.value.any((order) => order['status'] == 'ready');
+      final bReady = b.value.any((order) => order['status'] == 'ready');
+      if (aReady != bReady) return aReady ? -1 : 1;
       final aPending = a.value.any((order) => order['status'] != 'delivered');
       final bPending = b.value.any((order) => order['status'] != 'delivered');
       return aPending == bPending ? 0 : (aPending ? -1 : 1);
@@ -287,6 +633,8 @@ class _OrdersPageState extends State<OrdersPage> {
               Text(
                 '${_orderTime(context, order)} · $units ${units == 1 ? 'plato' : 'platos'} · ${clp((order['total'] as num).toInt())}',
               ),
+              if (widget.staff && order['createdBy'] != null)
+                Text('Tomado por ${order['createdBy']}'),
               const SizedBox(height: 4),
               StatusLabel(_steps[step], color: accent),
               if (!widget.staff) ...[
@@ -415,6 +763,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   );
   bool attendingCall = false;
   bool attendedCall = false;
+  bool acknowledgingStockout = false;
+  bool stockoutAcknowledged = false;
 
   @override
   Widget build(BuildContext context) {
@@ -435,19 +785,91 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
             ? FutureBuilder<Map<String, dynamic>>(
                 future: stockout,
                 builder: (context, snapshot) {
-                  if (snapshot.hasError) return message(apiMessage(snapshot.error));
-                  final product = snapshot.data?['product'] as Map<String, dynamic>?;
-                  if (product == null) return const Center(child: CircularProgressIndicator());
-                  return ListView(padding: const EdgeInsets.all(20), children: [
-                    Card(child: ListTile(
-                      leading: Icon(Icons.inventory_2_outlined, color: Theme.of(context).colorScheme.error),
-                      title: Text(product['name'] as String, style: Theme.of(context).textTheme.titleLarge),
-                      subtitle: Text('${product['category']} · ${product['available'] == true ? 'Disponible nuevamente' : 'Agotado'}'),
-                    )),
-                    Text(widget.role == 'waiter'
-                        ? 'Informa al cliente y ofrece una alternativa disponible.'
-                        : 'El producto se ocultó de la carta. Revisa su disponibilidad cuando se reponga.'),
-                  ]);
+                  if (snapshot.hasError) {
+                    return message(apiMessage(snapshot.error));
+                  }
+                  final stockout =
+                      snapshot.data?['stockout'] as Map<String, dynamic>?;
+                  if (stockout == null) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final acknowledged =
+                      stockoutAcknowledged ||
+                      stockout['acknowledgedAt'] != null;
+                  return ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      Card(
+                        child: ListTile(
+                          leading: Icon(
+                            Icons.inventory_2_outlined,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          title: Text(
+                            stockout['name'] as String,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          subtitle: Text(
+                            '${stockout['category']} · Reportó ${stockout['reportedBy']}',
+                          ),
+                        ),
+                      ),
+                      Text(
+                        widget.role == 'waiter'
+                            ? 'Informa al cliente y ofrece una alternativa disponible.'
+                            : 'Cocina informó que este producto está agotado. Revisa su disponibilidad cuando se reponga.',
+                      ),
+                      if (acknowledged)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Text(
+                            'Aviso atendido por ${stockout['acknowledgedBy']}.',
+                          ),
+                        )
+                      else if (widget.role == 'waiter' ||
+                          widget.role == 'admin')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 16),
+                          child: FilledButton.icon(
+                            onPressed: acknowledgingStockout
+                                ? null
+                                : () async {
+                                    setState(
+                                      () => acknowledgingStockout = true,
+                                    );
+                                    try {
+                                      await widget.api.request(
+                                        '/staff/kitchen/stockouts/${widget.id}/acknowledge',
+                                        body: {},
+                                      );
+                                      if (!context.mounted) return;
+                                      setState(() {
+                                        acknowledgingStockout = false;
+                                        stockoutAcknowledged = true;
+                                      });
+                                    } catch (error) {
+                                      if (!mounted) return;
+                                      setState(
+                                        () => acknowledgingStockout = false,
+                                      );
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                            SnackBar(
+                                              content: Text(apiMessage(error)),
+                                            ),
+                                          );
+                                    }
+                                  },
+                            icon: const Icon(Icons.check),
+                            label: Text(
+                              acknowledgingStockout
+                                  ? 'Guardando'
+                                  : 'Marcar como informado',
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
                 },
               )
             : widget.type == 'payment_confirmed'
@@ -511,6 +933,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
           api: widget.api,
           visit: visit,
           staff: true,
+          role: widget.role,
           alertsOnly: waiter,
         ),
       ],
@@ -770,6 +1193,8 @@ class _OrderDetailState extends State<_OrderDetail> {
               ],
             ),
             Text("${order['table']} · ${_orderTime(context, order)}"),
+            if (order['createdBy'] != null)
+              Text('Ingresado por ${order['createdBy']}'),
             const SizedBox(height: 16),
             _OrderProgress(step: step),
             const Divider(height: 28),

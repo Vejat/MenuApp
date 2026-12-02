@@ -25,6 +25,7 @@ class VisitCheckout extends StatefulWidget {
     required this.api,
     required this.visit,
     required this.staff,
+    this.role,
     this.alertsOnly = false,
     this.showSummary = true,
   });
@@ -32,6 +33,7 @@ class VisitCheckout extends StatefulWidget {
   final Api api;
   final Map<String, dynamic> visit;
   final bool staff;
+  final String? role;
   final bool alertsOnly;
   final bool showSummary;
 
@@ -335,7 +337,7 @@ class _VisitCheckoutState extends State<VisitCheckout> {
               runSpacing: 4,
               children: widget.staff
                   ? [
-                      if (callId != null)
+                      if (callId != null && widget.role != 'cashier')
                         TextButton(
                           onPressed: busy
                               ? null
@@ -352,7 +354,9 @@ class _VisitCheckoutState extends State<VisitCheckout> {
                               : () => run(() => post('$path/reopen')),
                           child: const Text('Reabrir cuenta'),
                         ),
-                      if (status != 'paid' && (hasOrders || review))
+                      if (widget.role != 'cashier' &&
+                          status != 'paid' &&
+                          (hasOrders || review))
                         TextButton(
                           onPressed: busy
                               ? null

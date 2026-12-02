@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { digest, token, verifyPassword, passwordHash } from './security.mjs';
-import { advanceOrder, confirmOrder, listKitchenQueue, listOrders, requestKitchenHelp, undoReadyOrder } from './orders.mjs';
+import { advanceOrder, confirmOrder, confirmStaffOrder, listKitchenQueue, listOrders, requestKitchenHelp, undoReadyOrder } from './orders.mjs';
 import { canAttempt } from './login-limit.mjs';
 import { serveWeb } from './web-files.mjs';
 import { configurePush, sendPush } from './push.mjs';
@@ -320,7 +320,7 @@ async function route(request, response) {
   if (method === 'POST' && staffActionRoute) {
     const { username, role } = await staffAccount(request);
     const [, visitId, action] = staffActionRoute;
-    const allowed = ({ attend: ['admin', 'waiter'], review: ['admin', 'waiter'], reopen: ['admin', 'cashier'], pay: ['admin', 'cashier'] })[action.toLowerCase()];
+    const allowed = ({ attend: ['admin', 'waiter'], review: ['admin', 'waiter'], reopen: ['admin', 'cashier', 'waiter'], pay: ['admin', 'cashier', 'waiter'] })[action.toLowerCase()];
     if (!allowed.includes(role)) throw new ApiError(403, 'Tu perfil no puede realizar esta acción.');
     const payment = await staffVisitAction(database, visitId, action.toLowerCase(), await readBody(request), username);
     if (payment) notifyStaff('payment_confirmed', payment);
@@ -385,32 +385,67 @@ async function route(request, response) {
   }
   const kitchenUnavailable = /^\/staff\/kitchen\/products\/([1-9][0-9]{0,8})\/unavailable$/.exec(path);
   if (method === 'POST' && kitchenUnavailable) {
-    const { role } = await staffAccount(request);
-    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede avisar que un producto se agotó.');
-    const { rows } = await database.query(
-      'UPDATE products SET available = false WHERE id = $1 AND available RETURNING id, name',
-      [kitchenUnavailable[1]],
-    );
-    if (!rows.length) throw new ApiError(409, 'El producto ya no está disponible o cambió. Actualiza la lista.');
+    const { username, role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede marcar un producto agotado.');
+    const stockout = await transaction(database, async client => {
+      const { rows } = await client.query(
+        'UPDATE products SET available = false WHERE id = $1 AND available RETURNING id, name, category',
+        [kitchenUnavailable[1]],
+      );
+      if (!rows.length) throw new ApiError(409, 'El producto ya no está disponible o cambió. Actualiza la lista.');
+      const { rows: created } = await client.query(
+        `INSERT INTO kitchen_stockouts (product_id, product_name, category, reported_by)
+         VALUES ($1, $2, $3, $4) RETURNING id`,
+        [rows[0].id, rows[0].name, rows[0].category, username],
+      );
+      return { ...rows[0], stockoutId: created[0].id };
+    });
     publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
     notifyStaff('product_unavailable', {
-      id: rows[0].id,
+      id: stockout.stockoutId,
       table: 'Carta',
-      body: `Cocina agotó ${rows[0].name}.`,
+      body: `Cocina agotó ${stockout.name}.`,
     });
     notifyOrders(null);
-    return { product: rows[0] };
+    return { product: stockout };
+  }
+  if (method === 'GET' && (path === '/staff/kitchen/stockouts' || path === '/staff/kitchen/stockouts/events')) {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede revisar productos agotados.');
+    if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
+    const { rows } = await database.query(
+      `SELECT id, product_id AS "productId", product_name AS name, category,
+        reported_by AS "reportedBy", reported_at AS "reportedAt",
+        acknowledged_by AS "acknowledgedBy", acknowledged_at AS "acknowledgedAt"
+       FROM kitchen_stockouts WHERE resolved_at IS NULL ORDER BY reported_at, id`,
+    );
+    return { stockouts: rows };
   }
   const kitchenStockout = /^\/staff\/kitchen\/stockouts\/([1-9][0-9]{0,8})$/.exec(path);
   if (method === 'GET' && kitchenStockout) {
     const { role } = await staffAccount(request);
-    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede ver este aviso.');
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede ver este aviso.');
     const { rows } = await database.query(
-      'SELECT id, name, category, available FROM products WHERE id = $1',
-      [kitchenStockout[1]],
+      `SELECT id, product_id AS "productId", product_name AS name, category,
+        reported_by AS "reportedBy", reported_at AS "reportedAt",
+        acknowledged_by AS "acknowledgedBy", acknowledged_at AS "acknowledgedAt"
+       FROM kitchen_stockouts WHERE id = $1`, [kitchenStockout[1]],
     );
-    if (!rows.length) throw new ApiError(404, 'Este producto ya no existe.');
-    return { product: rows[0] };
+    if (!rows.length) throw new ApiError(404, 'Este aviso ya no está disponible.');
+    return { stockout: rows[0] };
+  }
+  const stockoutAction = /^\/staff\/kitchen\/stockouts\/([1-9][0-9]{0,8})\/acknowledge$/.exec(path);
+  if (method === 'POST' && stockoutAction) {
+    const { username, role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede confirmar este aviso.');
+    const { rowCount } = await database.query(
+      `UPDATE kitchen_stockouts SET acknowledged_by = COALESCE(acknowledged_by, $2),
+        acknowledged_at = COALESCE(acknowledged_at, now())
+       WHERE id = $1 AND resolved_at IS NULL`, [stockoutAction[1], username],
+    );
+    if (!rowCount) throw new ApiError(409, 'El aviso ya fue resuelto.');
+    notifyOrders(null);
+    return {};
   }
   if (method === 'POST' && path === '/staff/kitchen/help') {
     const { role } = await staffAccount(request);
@@ -455,9 +490,30 @@ async function route(request, response) {
   }
   if (method === 'GET' && (path === '/staff/orders' || path === '/staff/orders/events')) {
     const { role } = await staffAccount(request);
-    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Este panel es exclusivo de servicio.');
+    if (!['admin', 'waiter', 'cashier'].includes(role)) throw new ApiError(403, 'Este panel es exclusivo de servicio y caja.');
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
     return { ...await listOrders(database), visits: await visitSummary(database) };
+  }
+  if (method === 'GET' && path === '/staff/catalog') {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede consultar la carta para tomar pedidos.');
+    const { rows } = await database.query(
+      'SELECT id, name, category, price, allergens FROM products WHERE available ORDER BY category, name, id',
+    );
+    return { products: rows };
+  }
+  const staffOrderRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/orders$/i.exec(path);
+  if (method === 'POST' && staffOrderRoute) {
+    const { username, role } = await staffAccount(request);
+    if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede ingresar pedidos en una mesa.');
+    const order = await confirmStaffOrder(database, username, staffOrderRoute[1], await readBody(request));
+    notifyOrders(order.visitId);
+    notifyStaff('new_order', {
+      id: order.id,
+      table: order.table,
+      body: `${order.table} · Pedido #${order.id} ingresado por el personal.`,
+    });
+    return { id: order.id };
   }
   const orderAction = /^\/staff\/orders\/([1-9][0-9]{0,8})\/advance$/.exec(path);
   if (method === 'POST' && orderAction) {
@@ -524,6 +580,11 @@ async function route(request, response) {
         ? await database.query('INSERT INTO products (name, category, price, available, kitchen_notes, allergens) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', values)
         : await database.query('UPDATE products SET name = $1, category = $2, price = $3, available = $4, kitchen_notes = $5, allergens = $6 WHERE id = $7 RETURNING id', [...values, path.split('/').at(-1)]);
       if (!query.rowCount) throw new ApiError(404, 'Producto no disponible.');
+      if (available && path !== '/admin/products') {
+        await database.query('UPDATE kitchen_stockouts SET resolved_at = COALESCE(resolved_at, now()) WHERE product_id = $1 AND resolved_at IS NULL', [query.rows[0].id]);
+      }
+      publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
+      notifyOrders(null);
       return query.rows[0];
     }
   }
@@ -532,8 +593,26 @@ async function route(request, response) {
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
     if (role === 'kitchen') return { role, tables: [] };
     const { rows } = await database.query(
-      `SELECT dining_tables.id, label, dining_tables.qr_token AS table_token, visits.id AS "visitId", visits.status, visits.qr_token, visits.review FROM dining_tables
+      `SELECT dining_tables.id, label, dining_tables.qr_token AS table_token,
+        visits.id AS "visitId", visits.status, visits.qr_token, visits.review,
+        COALESCE(order_stats."orderCount", 0)::integer AS "orderCount",
+        COALESCE(order_stats."readyCount", 0)::integer AS "readyCount",
+        COALESCE(order_stats."inProgressCount", 0)::integer AS "inProgressCount",
+        COALESCE(order_stats."pendingDelivery", 0)::integer AS "pendingDelivery",
+        COALESCE(call_stats."callCount", 0)::integer AS "callCount"
+       FROM dining_tables
        LEFT JOIN visits ON visits.table_id = dining_tables.id AND visits.status <> 'closed'
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS "orderCount",
+           COUNT(*) FILTER (WHERE status = 'ready') AS "readyCount",
+           COUNT(*) FILTER (WHERE status IN ('received', 'preparing')) AS "inProgressCount",
+           COUNT(*) FILTER (WHERE status <> 'delivered') AS "pendingDelivery"
+         FROM orders WHERE visit_id = visits.id
+       ) order_stats ON true
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*) AS "callCount" FROM waiter_calls
+         WHERE visit_id = visits.id AND attended_at IS NULL
+       ) call_stats ON true
        ORDER BY dining_tables.id`,
     );
     return { role, tables: rows.map(({ qr_token, table_token, ...table }) => ({

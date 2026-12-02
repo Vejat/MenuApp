@@ -42,6 +42,19 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'Platos principales';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS kitchen_notes text NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS allergens text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS kitchen_stockouts (
+  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  product_id integer NOT NULL REFERENCES products,
+  product_name text NOT NULL,
+  category text NOT NULL,
+  reported_by text NOT NULL REFERENCES staff,
+  reported_at timestamptz NOT NULL DEFAULT now(),
+  acknowledged_by text REFERENCES staff,
+  acknowledged_at timestamptz,
+  resolved_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS kitchen_stockouts_open
+  ON kitchen_stockouts (reported_at, id) WHERE resolved_at IS NULL;
 CREATE TABLE IF NOT EXISTS orders (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   visit_id uuid NOT NULL REFERENCES visits,
@@ -55,6 +68,7 @@ CREATE TABLE IF NOT EXISTS orders (
   UNIQUE (visit_id, request_key)
 );
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS guest_session_hash text;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by text REFERENCES staff;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS started_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;

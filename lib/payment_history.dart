@@ -66,7 +66,8 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
                   title: Text(payment['label'] as String),
                   subtitle: Text(
                     '${dates.formatShortDate(DateTime.parse(payment['paidAt'] as String).toLocal())} · '
-                    '${paymentMethods[payment['method']] ?? 'Método sin registrar'}',
+                    '${paymentMethods[payment['method']] ?? 'Método sin registrar'} · '
+                    'Cobró ${payment['paidBy'] ?? 'sin registro'}',
                   ),
                   trailing: Text(
                     clp((payment['total'] as num).toInt()),

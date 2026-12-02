@@ -7,7 +7,6 @@ import 'kitchen_display.dart';
 import 'night_theme.dart';
 import 'push_notifications.dart';
 
-
 class KitchenPage extends StatefulWidget {
   const KitchenPage({super.key, required this.api});
   final Api api;
@@ -28,88 +27,150 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
   late final calls = widget.api
       .watchOrders('/staff/kitchen/help')
       .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
+  late final stockouts = widget.api
+      .watchOrders('/staff/kitchen/stockouts')
+      .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Avisos de cocina')),
-      body: StreamBuilder<Map<String, dynamic>>(
-        stream: calls,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text(apiMessage(snapshot.error)));
-          }
-          final rows = (snapshot.data?['calls'] as List?)
-              ?.cast<Map<String, dynamic>>();
-          if (rows == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (rows.isEmpty) {
-            return const Center(child: Text('Cocina no ha solicitado apoyo.'));
-          }
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final call in rows)
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          _helpReason(call['reason'] as String),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        if (call['table'] != null)
-                          Text('Mesa ${call['table']}'),
-                        if (call['orderId'] != null)
-                          Text('Pedido #${call['orderId']}'),
-                        if ((call['details'] as String? ?? '').isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(call['details'] as String),
-                          ),
-                        if (call['attendedAt'] != null)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text('Ya avisaste que vas a cocina.'),
-                          )
-                        else
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton.icon(
-                              onPressed: () async {
-                                try {
-                                  await widget.api.request(
-                                    '/staff/kitchen/help/${call['id']}/attend',
-                                    body: {},
-                                  );
-                                } catch (error) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(apiMessage(error)),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              icon: const Icon(Icons.directions_run),
-                              label: const Text('Voy a cocina'),
-                            ),
-                          ),
-                      ],
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Coordinación con cocina')),
+    body: StreamBuilder<Map<String, dynamic>>(
+      stream: calls,
+      builder: (context, callSnapshot) {
+        if (callSnapshot.hasError) {
+          return Center(child: Text(apiMessage(callSnapshot.error)));
+        }
+        final callRows = (callSnapshot.data?['calls'] as List?)
+            ?.cast<Map<String, dynamic>>();
+        if (callRows == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return StreamBuilder<Map<String, dynamic>>(
+          stream: stockouts,
+          builder: (context, stockoutSnapshot) {
+            if (stockoutSnapshot.hasError) {
+              return Center(child: Text(apiMessage(stockoutSnapshot.error)));
+            }
+            final stockoutRows = (stockoutSnapshot.data?['stockouts'] as List?)
+                ?.cast<Map<String, dynamic>>();
+            if (stockoutRows == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const SectionHeading(
+                  'Solicitudes de cocina',
+                  description: 'Ayuda que cocina necesita del salón.',
+                ),
+                if (callRows.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      title: Text('No hay solicitudes pendientes.'),
                     ),
                   ),
+                for (final call in callRows) _callCard(context, call),
+                const SectionHeading(
+                  'Productos agotados',
+                  description: 'Informa a la mesa y ofrece una alternativa.',
                 ),
-            ],
-          );
-        },
-      ),
-    );
-  }
+                if (stockoutRows.isEmpty)
+                  const Card(
+                    child: ListTile(
+                      title: Text(
+                        'No hay productos agotados reportados por cocina.',
+                      ),
+                    ),
+                  ),
+                for (final stockout in stockoutRows)
+                  _stockoutCard(context, stockout),
+              ],
+            );
+          },
+        );
+      },
+    ),
+  );
 
+  Widget _callCard(BuildContext context, Map<String, dynamic> call) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _helpReason(call['reason'] as String),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          if (call['table'] != null) Text('Mesa ${call['table']}'),
+          if (call['orderId'] != null) Text('Pedido #${call['orderId']}'),
+          if ((call['details'] as String? ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(call['details'] as String),
+            ),
+          const SizedBox(height: 10),
+          if (call['attendedAt'] != null)
+            const Text('Ya avisaste que vas a cocina.')
+          else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
+                onPressed: () async {
+                  try {
+                    await widget.api.request(
+                      '/staff/kitchen/help/${call['id']}/attend',
+                      body: {},
+                    );
+                  } catch (error) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(apiMessage(error))),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.directions_run),
+                label: const Text('Voy a cocina'),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _stockoutCard(BuildContext context, Map<String, dynamic> item) => Card(
+    child: ListTile(
+      leading: Icon(
+        Icons.inventory_2_outlined,
+        color: Theme.of(context).colorScheme.warning,
+      ),
+      title: Text(item['name'] as String),
+      subtitle: Text(
+        '${item['category']} · Reportado por cocina${item['acknowledgedBy'] == null ? '' : ' · Informado por ${item['acknowledgedBy']}'}',
+      ),
+      trailing: item['acknowledgedAt'] != null
+          ? const Icon(Icons.check_circle_outline)
+          : IconButton(
+              tooltip: 'Marcar aviso como informado',
+              onPressed: () async {
+                try {
+                  await widget.api.request(
+                    '/staff/kitchen/stockouts/${item['id']}/acknowledge',
+                    body: {},
+                  );
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(apiMessage(error))));
+                  }
+                }
+              },
+              icon: const Icon(Icons.check),
+            ),
+    ),
+  );
   String _helpReason(String reason) => switch (reason) {
     'ingredient' => 'Falta un ingrediente',
     'clarification' => 'Aclarar un pedido',
@@ -381,127 +442,123 @@ class _KitchenPageState extends State<KitchenPage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
-        appBar: AppBar(
-          title: const Row(
-            children: [
-              Icon(Icons.soup_kitchen),
-              SizedBox(width: 12),
-              Text(
-                'COCINA',
-                style: TextStyle(
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Activar avisos de pedidos',
-              onPressed: () => enablePush(context, widget.api),
-              icon: const Icon(Icons.notifications_active_outlined),
+      appBar: AppBar(
+        title: const Row(
+          children: [
+            Icon(Icons.soup_kitchen),
+            SizedBox(width: 12),
+            Text(
+              'COCINA',
+              style: TextStyle(letterSpacing: 1.6, fontWeight: FontWeight.w900),
             ),
-            IconButton(
-              tooltip: 'Disponibilidad de productos',
-              onPressed: loadingProducts ? null : showAvailability,
-              icon: loadingProducts
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.inventory_2_outlined),
-            ),
-            IconButton(
-              tooltip: 'Llamar al personal',
-              onPressed: sendingHelp ? null : () => callStaff(),
-              icon: const Icon(Icons.support_agent, size: 28),
-            ),
-            const SizedBox(width: 12),
           ],
         ),
-        body: StreamBuilder<Map<String, dynamic>>(
-          stream: queue,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: FilledButton.tonalIcon(
-                  onPressed: () => setState(() {}),
-                  icon: const Icon(Icons.refresh),
-                  label: Text(apiMessage(snapshot.error)),
-                ),
+        actions: [
+          IconButton(
+            tooltip: 'Activar avisos de pedidos',
+            onPressed: () => enablePush(context, widget.api),
+            icon: const Icon(Icons.notifications_active_outlined),
+          ),
+          IconButton(
+            tooltip: 'Disponibilidad de productos',
+            onPressed: loadingProducts ? null : showAvailability,
+            icon: loadingProducts
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.inventory_2_outlined),
+          ),
+          IconButton(
+            tooltip: 'Llamar al personal',
+            onPressed: sendingHelp ? null : () => callStaff(),
+            icon: const Icon(Icons.support_agent, size: 28),
+          ),
+          const SizedBox(width: 12),
+        ],
+      ),
+      body: StreamBuilder<Map<String, dynamic>>(
+        stream: queue,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: FilledButton.tonalIcon(
+                onPressed: () => setState(() {}),
+                icon: const Icon(Icons.refresh),
+                label: Text(apiMessage(snapshot.error)),
+              ),
+            );
+          }
+          final data = snapshot.data;
+          if (data == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final orders = (data['orders'] as List).cast<Map<String, dynamic>>();
+          final calls = (data['calls'] as List).cast<Map<String, dynamic>>();
+          final cooking = orders
+              .where((order) => order['status'] != 'ready')
+              .toList();
+          final ready = orders
+              .where((order) => order['status'] == 'ready')
+              .toList();
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 1000;
+              final readyLane = _lane(
+                title: 'LISTOS · RETIRO',
+                count: ready.length,
+                empty: 'Los platos listos aparecerán aquí.',
+                children: [for (final order in ready) _readyTicket(order)],
               );
-            }
-            final data = snapshot.data;
-            if (data == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final orders = (data['orders'] as List)
-                .cast<Map<String, dynamic>>();
-            final calls = (data['calls'] as List).cast<Map<String, dynamic>>();
-            final cooking = orders
-                .where((order) => order['status'] != 'ready')
-                .toList();
-            final ready = orders
-                .where((order) => order['status'] == 'ready')
-                .toList();
-            return LayoutBuilder(
-              builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 1000;
-                final readyLane = _lane(
-                  title: 'LISTOS · RETIRO',
-                  count: ready.length,
-                  empty: 'Los platos listos aparecerán aquí.',
-                  children: [for (final order in ready) _readyTicket(order)],
-                );
-                final mainLane = batching
-                    ? _batchLane(cooking)
-                    : _lane(
-                        title: 'EN COLA · ORDEN DE LLEGADA',
-                        count: cooking.length,
-                        empty: 'Sin pedidos por preparar.',
-                        children: [for (final order in cooking) _ticket(order)],
-                      );
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
-                  children: [
-                    _statusBar(cooking.length, ready.length),
-                    if (actionError != null)
-                      Card(
-                        color: colors.errorContainer,
-                        child: ListTile(
-                          leading: const Icon(Icons.error_outline),
-                          title: Text(actionError!),
-                          trailing: IconButton(
-                            onPressed: () => setState(() => actionError = null),
-                            icon: const Icon(Icons.close),
-                          ),
+              final mainLane = batching
+                  ? _batchLane(cooking)
+                  : _lane(
+                      title: 'EN COLA · ORDEN DE LLEGADA',
+                      count: cooking.length,
+                      empty: 'Sin pedidos por preparar.',
+                      children: [for (final order in cooking) _ticket(order)],
+                    );
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+                children: [
+                  _statusBar(cooking.length, ready.length),
+                  if (actionError != null)
+                    Card(
+                      color: colors.errorContainer,
+                      child: ListTile(
+                        leading: const Icon(Icons.error_outline),
+                        title: Text(actionError!),
+                        trailing: IconButton(
+                          onPressed: () => setState(() => actionError = null),
+                          icon: const Icon(Icons.close),
                         ),
                       ),
-                    if (calls.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      _helpLane(calls),
-                    ],
-                    const SizedBox(height: 14),
-                    if (wide)
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 6, child: mainLane),
-                          const SizedBox(width: 16),
-                          Expanded(flex: 4, child: readyLane),
-                        ],
-                      )
-                    else ...[
-                      mainLane,
-                      const SizedBox(height: 18),
-                      readyLane,
-                    ],
+                    ),
+                  if (calls.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _helpLane(calls),
                   ],
-                );
-              },
-            );
-          },
-        ),
+                  const SizedBox(height: 14),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 6, child: mainLane),
+                        const SizedBox(width: 16),
+                        Expanded(flex: 4, child: readyLane),
+                      ],
+                    )
+                  else ...[
+                    mainLane,
+                    const SizedBox(height: 18),
+                    readyLane,
+                  ],
+                ],
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -531,10 +588,7 @@ class _KitchenPageState extends State<KitchenPage> {
                 style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1),
               ),
               const SizedBox(width: 16),
-              Text(
-                '$cooking por preparar',
-                style: TextStyle(fontSize: 16),
-              ),
+              Text('$cooking por preparar', style: TextStyle(fontSize: 16)),
               const SizedBox(width: 14),
               Text('$ready por retirar', style: TextStyle(fontSize: 16)),
             ],
@@ -617,7 +671,10 @@ class _KitchenPageState extends State<KitchenPage> {
             padding: const EdgeInsets.all(20),
             child: Text(
               empty,
-              style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         )
@@ -628,7 +685,9 @@ class _KitchenPageState extends State<KitchenPage> {
 
   Widget _countBadge(int count) => DecoratedBox(
     decoration: BoxDecoration(
-      color: count > 0 ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.surfaceContainerHighest,
+      color: count > 0
+          ? Theme.of(context).colorScheme.primary
+          : Theme.of(context).colorScheme.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(18),
     ),
     child: Padding(
@@ -636,7 +695,9 @@ class _KitchenPageState extends State<KitchenPage> {
       child: Text(
         '$count',
         style: TextStyle(
-          color: count > 0 ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.onSurface,
+          color: count > 0
+              ? Theme.of(context).colorScheme.onPrimary
+              : Theme.of(context).colorScheme.onSurface,
           fontWeight: FontWeight.w900,
           fontSize: 16,
         ),
@@ -658,7 +719,9 @@ class _KitchenPageState extends State<KitchenPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: overdue ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.outlineVariant,
+          color: overdue
+              ? Theme.of(context).colorScheme.warning
+              : Theme.of(context).colorScheme.outlineVariant,
           width: overdue ? 2 : 1,
         ),
       ),
@@ -710,7 +773,9 @@ class _KitchenPageState extends State<KitchenPage> {
                       MaterialLocalizations.of(context).formatTimeOfDay(
                         TimeOfDay.fromDateTime(timeValue(order['createdAt'])),
                       ),
-                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     if (preparingSince != null)
                       Text(
@@ -772,10 +837,15 @@ class _KitchenPageState extends State<KitchenPage> {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: attention ? Theme.of(context).colorScheme.secondaryContainer : Theme.of(context).colorScheme.surfaceContainerHigh,
+        color: attention
+            ? Theme.of(context).colorScheme.secondaryContainer
+            : Theme.of(context).colorScheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(10),
         border: attention
-            ? Border.all(color: Theme.of(context).colorScheme.warning, width: 1.5)
+            ? Border.all(
+                color: Theme.of(context).colorScheme.warning,
+                width: 1.5,
+              )
             : null,
       ),
       child: Column(
@@ -826,7 +896,9 @@ class _KitchenPageState extends State<KitchenPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: waiting ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.primary,
+          color: waiting
+              ? Theme.of(context).colorScheme.warning
+              : Theme.of(context).colorScheme.primary,
           width: 1.5,
         ),
       ),
@@ -846,16 +918,15 @@ class _KitchenPageState extends State<KitchenPage> {
                 Expanded(
                   child: Text(
                     '#$id · ${order['table']}',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                    ),
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
                   ),
                 ),
                 Text(
                   waiting ? 'RETIRO ATRASADO' : 'LISTO',
                   style: TextStyle(
-                    color: waiting ? Theme.of(context).colorScheme.warning : Theme.of(context).colorScheme.primary,
+                    color: waiting
+                        ? Theme.of(context).colorScheme.warning
+                        : Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
@@ -971,7 +1042,11 @@ class _KitchenPageState extends State<KitchenPage> {
                         ),
                         Text(
                           'Pedidos ${((item.value['orders'] as Set<int>).toList()..sort()).map((id) => '#$id').join(', ')}',
-                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
                         ),
                         if ((item.value['kitchenNotes'] as String).isNotEmpty)
                           Text(

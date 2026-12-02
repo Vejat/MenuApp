@@ -4,6 +4,7 @@ import { ApiError, discountFor, guestVisit, normalizeCode, transaction } from '.
 export async function listOrders(database, visitId, { includePaid = false } = {}) {
   const { rows } = await database.query(
     `SELECT orders.id, visit_id AS "visitId", label AS "table", orders.status, total::float8 AS total,
+      orders.created_by AS "createdBy",
       lines, created_at AS "createdAt"
      FROM orders JOIN visits ON visits.id = orders.visit_id
      JOIN dining_tables ON dining_tables.id = visits.table_id
@@ -81,6 +82,63 @@ export async function confirmOrder(database, sessionHash, body) {
         [visit.id, code, percent],
       );
     }
+    return { id: inserted.rows[0].id, visitId: visit.id, table: visit.label };
+  });
+}
+
+export async function confirmStaffOrder(database, username, visitId, body) {
+  if (typeof body.key !== 'string' || !/^[a-f0-9]{32}$/.test(body.key) ||
+      !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50) {
+    throw new ApiError(400, 'Revisa los productos del pedido.');
+  }
+  const ids = new Set();
+  const lines = body.lines.map(line => {
+    if (!line || !Number.isInteger(line.id) || line.id < 1 || line.id > 2147483647 ||
+        !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99 ||
+        !Number.isInteger(line.price) || line.price < 1 || line.price > 10000000 || ids.has(line.id)) {
+      throw new ApiError(400, 'Revisa las cantidades del pedido.');
+    }
+    ids.add(line.id);
+    return { id: line.id, quantity: line.quantity, price: line.price };
+  }).sort((a, b) => a.id - b.id);
+  const requestHash = digest(JSON.stringify(lines));
+  return transaction(database, async client => {
+    const { rows: visits } = await client.query(
+      `SELECT visits.id, visits.status, label FROM visits
+       JOIN dining_tables ON dining_tables.id = visits.table_id
+       WHERE visits.id = $1 FOR UPDATE OF visits`, [visitId],
+    );
+    const visit = visits[0];
+    if (!visit) throw new ApiError(404, 'La mesa ya no está disponible.');
+    const existing = await client.query(
+      'SELECT id, request_hash FROM orders WHERE visit_id = $1 AND request_key = $2',
+      [visit.id, body.key],
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].request_hash !== requestHash) {
+        throw new ApiError(409, 'Esta solicitud ya corresponde a otro pedido.');
+      }
+      return { id: existing.rows[0].id, visitId: visit.id, table: visit.label };
+    }
+    if (visit.status !== 'open') throw new ApiError(409, 'La cuenta ya fue solicitada. Reabre la mesa antes de agregar pedidos.');
+    const { rows: available } = await client.query(
+      'SELECT id, name, price, kitchen_notes, allergens FROM products WHERE id = ANY($1::integer[]) AND available ORDER BY id FOR SHARE',
+      [[...ids]],
+    );
+    const products = new Map(available.map(product => [product.id, product]));
+    const snapshot = lines.map(line => {
+      const product = products.get(line.id);
+      if (!product) throw new ApiError(409, 'Un producto se agotó o dejó de estar disponible. Actualiza el pedido.');
+      if (product.price !== line.price) throw new ApiError(409, 'Cambió el precio de un producto. Actualiza el pedido antes de enviarlo.');
+      return { ...line, price: product.price, name: product.name,
+        kitchenNotes: product.kitchen_notes, allergens: product.allergens };
+    });
+    const total = snapshot.reduce((sum, line) => sum + line.price * line.quantity, 0);
+    const inserted = await client.query(
+      `INSERT INTO orders (visit_id, request_key, request_hash, lines, total, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [visit.id, body.key, requestHash, JSON.stringify(snapshot), total, username],
+    );
     return { id: inserted.rows[0].id, visitId: visit.id, table: visit.label };
   });
 }

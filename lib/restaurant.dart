@@ -85,9 +85,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
   Future<void> refresh() async {
     final result = await api.request('/staff/tables');
-    tables = (result['tables'] as List).cast<Map<String, dynamic>>();
+    tables = _orderedTables(
+      (result['tables'] as List).cast<Map<String, dynamic>>(),
+    );
     role = result['role'] as String;
     if (mounted) {
+      startTableUpdates();
       orderAlerts.start(api);
       unawaited(openNotification());
     }
@@ -96,7 +99,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
   Future<void> openNotification() async {
     final session = api.session;
     if (role == null || session == null) return;
-    final alert = await orderAlerts.takeOpenedAlert() ??
+    final alert =
+        await orderAlerts.takeOpenedAlert() ??
         (kIsWeb && Uri.base.queryParameters['alert'] != null
             ? {
                 'type': Uri.base.queryParameters['alert']!,
@@ -217,17 +221,55 @@ class _RestaurantPageState extends State<RestaurantPage> {
   void startTables() {
     setState(() => showTables = true);
     unawaited(run(refresh));
+  }
+
+  void startTableUpdates() {
+    if (tablesSubscription != null ||
+        !['admin', 'waiter', 'cashier'].contains(role)) {
+      return;
+    }
     tablesSubscription = api.watchOrders('/staff/tables').listen((data) {
-      if (mounted && showTables) {
+      if (mounted) {
         setState(
-          () => tables = (data['tables'] as List).cast<Map<String, dynamic>>(),
+          () => tables = _orderedTables(
+            (data['tables'] as List).cast<Map<String, dynamic>>(),
+          ),
         );
       }
     }, onError: (Object _) {});
   }
 
+  List<Map<String, dynamic>> _orderedTables(List<Map<String, dynamic>> rows) {
+    int priority(Map<String, dynamic> table) {
+      if ((table['callCount'] as num? ?? 0) > 0) return 0;
+      if (table['status'] == 'bill_requested') return 1;
+      if ((table['readyCount'] as num? ?? 0) > 0) return 2;
+      if (table['status'] == null) return 4;
+      return 3;
+    }
+
+    return rows..sort((a, b) {
+      final byPriority = priority(a).compareTo(priority(b));
+      return byPriority != 0
+          ? byPriority
+          : (a['label'] as String).compareTo(b['label'] as String);
+    });
+  }
+
   int get billCount =>
       tables.where((table) => table['status'] == 'bill_requested').length;
+  int get readyOrderCount => tables.fold<int>(
+    0,
+    (sum, table) => sum + ((table['readyCount'] as num?)?.toInt() ?? 0),
+  );
+  int get inProgressOrderCount => tables.fold<int>(
+    0,
+    (sum, table) => sum + ((table['inProgressCount'] as num?)?.toInt() ?? 0),
+  );
+  int get waiterCallCount => tables.fold<int>(
+    0,
+    (sum, table) => sum + ((table['callCount'] as num?)?.toInt() ?? 0),
+  );
 
   void stopTables() {
     unawaited(tablesSubscription?.cancel());
@@ -247,15 +289,27 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'paid' => ('Pagada', colors.success),
       _ => ('Libre', colors.onSurfaceVariant),
     };
+    final orders = (table['orderCount'] as num? ?? 0).toInt();
+    final ready = (table['readyCount'] as num? ?? 0).toInt();
+    final inProgress = (table['inProgressCount'] as num? ?? 0).toInt();
+    final calls = (table['callCount'] as num? ?? 0).toInt();
     return Card(
       child: Column(
         children: [
           ListTile(
             leading: const Icon(Icons.table_restaurant_outlined),
             title: Text(label),
-            subtitle: Align(
-              alignment: Alignment.centerLeft,
-              child: StatusLabel(state, color: accent),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusLabel(state, color: accent),
+                if (status != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '$orders pedidos${ready > 0 ? ' · $ready listos' : ''}${inProgress > 0 ? ' · $inProgress en cocina' : ''}${calls > 0 ? ' · $calls llamadas' : ''}',
+                  ),
+                ],
+              ],
             ),
           ),
           Padding(
@@ -263,7 +317,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
             child: Wrap(
               spacing: 8,
               children: [
-                if (url == null)
+                if (status == null)
                   FilledButton(
                     onPressed: busy
                         ? null
@@ -278,8 +332,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
                             }
                           }),
                     child: const Text('Abrir mesa'),
-                  )
-                else
+                  ),
+                if (url != null)
                   FilledButton.tonal(
                     onPressed: busy
                         ? null
@@ -300,18 +354,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                     child: const Text('Ver pedidos'),
                   ),
-                if (status == 'paid')
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => run(() async {
-                            await api.request(
-                              '/staff/tables/$id/close',
-                              body: {'visitId': table['visitId']},
-                            );
-                            await refresh();
-                          }),
-                    child: const Text('Cerrar mesa'),
+                if (status == 'open' && table['visitId'] != null)
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      final added = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute(
+                          builder: (_) => StaffOrderPage(
+                            api: api,
+                            visitId: table['visitId'] as String,
+                            table: label,
+                          ),
+                        ),
+                      );
+                      if (added == true) await run(refresh);
+                    },
+                    icon: const Icon(Icons.add_shopping_cart),
+                    label: const Text('Tomar pedido'),
                   ),
               ],
             ),
@@ -321,13 +379,36 @@ class _RestaurantPageState extends State<RestaurantPage> {
     );
   }
 
+  Widget _accountsCard() => Card(
+    color: billCount > 0
+        ? Theme.of(context).colorScheme.primaryContainer
+        : null,
+    child: ListTile(
+      leading: const _TileIcon(Icons.account_balance_wallet_outlined),
+      title: const Text('Cobros y cuentas'),
+      subtitle: Text(
+        billCount == 0
+            ? 'No hay mesas esperando la cuenta'
+            : '$billCount ${billCount == 1 ? 'mesa espera' : 'mesas esperan'} cobro',
+      ),
+      trailing: billCount > 0
+          ? Badge(label: Text('$billCount'))
+          : const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              OrdersPage(api: api, staff: true, account: true, role: role),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       leading: role != null && showTables
           ? BackButton(
               onPressed: () {
-                stopTables();
                 setState(() => showTables = false);
               },
             )
@@ -385,89 +466,28 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 'cashier' => 'Panel de caja',
                 _ => 'Panel de garzón',
               }),
-              if (role == 'admin' || role == 'waiter')
+              if (role == 'waiter') ...[
+                const SectionHeading('Salón y clientes'),
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.table_restaurant_outlined),
                     title: const Text('Mesas'),
                     subtitle: Text(
-                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+                      '${tables.where((table) => table['status'] != null).length} ocupadas · ${tables.where((table) => table['status'] == null).length} libres${waiterCallCount == 0 ? '' : ' · $waiterCallCount llamadas'}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: busy ? null : startTables,
                   ),
                 ),
-              if (role == 'admin' || role == 'waiter')
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(Icons.support_agent),
-                    title: const Text('Avisos de cocina'),
-                    subtitle: const Text(
-                      'Ayuda solicitada por el equipo de cocina',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => KitchenRequestsPage(api: api),
-                      ),
-                    ),
-                  ),
-                ),
-              if (role == 'admin' || role == 'waiter' || role == 'cashier')
-                Card(
-                  color: billCount > 0
-                      ? Theme.of(context).colorScheme.primaryContainer
-                      : null,
-                  child: ListTile(
-                    leading: const _TileIcon(
-                      Icons.account_balance_wallet_outlined,
-                    ),
-                    title: const Text('Cuentas'),
-                    subtitle: Text(
-                      billCount == 0
-                          ? 'Ninguna mesa pide la cuenta'
-                          : billCount == 1
-                          ? '1 mesa pide la cuenta'
-                          : '$billCount mesas piden la cuenta',
-                    ),
-                    trailing: billCount > 0
-                        ? Badge(label: Text('$billCount'))
-                        : const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => OrdersPage(
-                          api: api,
-                          staff: true,
-                          account: true,
-                          role: role,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              if (role == 'kitchen')
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(Icons.soup_kitchen),
-                    title: const Text('Cocina'),
-                    subtitle: const Text(
-                      'Cola de preparación, avisos y disponibilidad',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(builder: (_) => KitchenPage(api: api)),
-                    ),
-                  ),
-                ),
-              if (role == 'admin' || role == 'waiter')
+                const SectionHeading('Pedidos y entregas'),
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.receipt_long_outlined),
                     title: const Text('Pedidos'),
                     subtitle: Text(
-                      role == 'waiter'
-                          ? 'Entregas y asistencia en mesas'
-                          : 'Pedidos y servicio completo',
+                      readyOrderCount == 0
+                          ? '$inProgressOrderCount pedidos en cocina · seguimiento por mesa'
+                          : '$readyOrderCount listos para entregar · $inProgressOrderCount en cocina',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
@@ -478,6 +498,90 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
                 ),
+                const SectionHeading('Coordinación con cocina'),
+                Card(
+                  child: ListTile(
+                    leading: const _TileIcon(Icons.support_agent),
+                    title: const Text('Avisos de cocina'),
+                    subtitle: const Text(
+                      'Solicitudes de ayuda y productos agotados',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => KitchenRequestsPage(api: api),
+                      ),
+                    ),
+                  ),
+                ),
+                const SectionHeading('Cobros'),
+                _accountsCard(),
+              ] else ...[
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.table_restaurant_outlined),
+                      title: const Text('Mesas'),
+                      subtitle: Text(
+                        '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy ? null : startTables,
+                    ),
+                  ),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.support_agent),
+                      title: const Text('Avisos de cocina'),
+                      subtitle: const Text(
+                        'Ayuda solicitada por el equipo de cocina',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => KitchenRequestsPage(api: api),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (role == 'admin' || role == 'cashier') _accountsCard(),
+                if (role == 'kitchen')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.soup_kitchen),
+                      title: const Text('Cocina'),
+                      subtitle: const Text(
+                        'Cola de preparación, avisos y disponibilidad',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => KitchenPage(api: api),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.receipt_long_outlined),
+                      title: const Text('Pedidos'),
+                      subtitle: Text(
+                        role == 'waiter'
+                            ? 'Entregas y asistencia en mesas'
+                            : 'Pedidos y servicio completo',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              OrdersPage(api: api, staff: true, role: role),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
               if (role == 'admin' || role == 'cashier') ...[
                 const SizedBox(height: 14),
                 if (role == 'admin') const SectionHeading('Administración'),

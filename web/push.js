@@ -1,22 +1,34 @@
 let staffAlertAudio;
-window.menuAppUnlockStaffAlerts = () => {
+const staffAlertSoundFiles = {
+  new_order: 'new_order.wav',
+  order_ready_for_pickup: 'alert_ready.wav',
+  order_unready: 'alert_unready.wav',
+  waiter_called: 'waiter_bell.wav',
+  bill_requested: 'bill_requested.wav',
+  payment_confirmed: 'payment_confirmed.wav',
+  kitchen_help: 'alert_help.wav',
+  product_unavailable: 'alert_stockout.wav',
+  kitchen_help_acknowledged: 'alert_ack.wav',
+  product_stockout_acknowledged: 'alert_ack.wav',
+  bill_reopened: 'alert_reopened.wav'
+};
+const staffAlertBuffers = {};
+window.menuAppUnlockStaffAlerts = async () => {
   try {
     staffAlertAudio ??= new AudioContext();
-    return staffAlertAudio.resume().then(() => true);
-  } catch (_) { return Promise.resolve(false); }
+    await staffAlertAudio.resume();
+    await Promise.all(Object.entries(staffAlertSoundFiles).map(async ([type, file]) => {
+        if (staffAlertBuffers[type]) return;
+        const response = await fetch(`/sounds/${file}`);
+        if (!response.ok) throw new Error('No se pudo cargar el sonido de aviso.');
+        staffAlertBuffers[type] = await staffAlertAudio.decodeAudioData(await response.arrayBuffer());
+    }));
+    return true;
+  } catch (_) { return false; }
 };
 window.menuAppPlayStaffAlert = type => {
-  if (!document.hasFocus() || document.visibilityState !== 'visible') return;
-  const patterns = {
-    new_order: [660, 0.12, 0.08, 880, 0.16],
-    order_ready_for_pickup: [740, 0.11, 0.06, 980, 0.13],
-    order_unready: [440, 0.18], kitchen_help: [520, 0.12, 0.06, 390, 0.2],
-    product_unavailable: [390, 0.18, 0.07, 330, 0.2], waiter_called: [880, 0.12],
-    bill_requested: [590, 0.12, 0.06, 740, 0.13], payment_confirmed: [740, 0.1, 0.05, 880, 0.1, 0.05, 1040, 0.16],
-    kitchen_help_acknowledged: [700, 0.1, 0.06, 820, 0.12],
-    product_stockout_acknowledged: [520, 0.1, 0.06, 660, 0.12],
-    bill_reopened: [500, 0.16, 0.08, 390, 0.2]
-  }[type] || [660, 0.12];
+  const sound = staffAlertBuffers[type];
+  if (!sound || staffAlertAudio?.state !== 'running') return;
   const vibrations = {
     new_order: [180, 80, 180], order_ready_for_pickup: [120, 50, 220],
     order_unready: [80, 60, 80, 60, 180], waiter_called: [100, 60, 100],
@@ -26,22 +38,10 @@ window.menuAppPlayStaffAlert = type => {
     product_stockout_acknowledged: [100, 50, 180], bill_reopened: [300, 80, 160]
   }[type] || [160, 80, 160];
   try {
-    if (staffAlertAudio?.state === 'running') {
-      const now = staffAlertAudio.currentTime;
-      let offset = 0;
-      for (let i = 0; i < patterns.length; i += 2) {
-        const oscillator = staffAlertAudio.createOscillator();
-        const gain = staffAlertAudio.createGain();
-        oscillator.frequency.value = patterns[i];
-        gain.gain.setValueAtTime(0.0001, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + patterns[i + 1]);
-        oscillator.connect(gain).connect(staffAlertAudio.destination);
-        oscillator.start(now + offset);
-        oscillator.stop(now + offset + patterns[i + 1]);
-        offset += patterns[i + 1] + (patterns[i + 2] || 0);
-      }
-    }
+    const source = staffAlertAudio.createBufferSource();
+    source.buffer = sound;
+    source.connect(staffAlertAudio.destination);
+    source.start();
     navigator.vibrate?.(vibrations);
   } catch (_) { /* audio/vibration are optional browser capabilities */ }
 };

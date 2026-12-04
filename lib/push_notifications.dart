@@ -30,6 +30,8 @@ Future<void> enablePush(BuildContext context, Api api) async {
   }
 }
 
+Future<bool> enableStaffAlertSound() => platform.unlockStaffAlertSound();
+
 Future<bool> refreshPushSubscription(String token) async {
   try {
     return await platform.refreshSubscription(token);

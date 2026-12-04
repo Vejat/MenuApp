@@ -60,6 +60,7 @@ class OrderAlerts {
     _subscription = api.watchAlerts().listen((alert) {
       if (_session == session && api.session == session) {
         _deliver(alert);
+        unawaited(_invoke('playSound', alert));
         if (alert['type'] != 'order_ready') {
           unawaited(_invoke('show', alert));
         }

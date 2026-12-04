@@ -12,5 +12,8 @@ Future<bool> subscribe(String token) async {
   return (await _menuAppEnablePush(token.toJS).toDart).toDart;
 }
 
+Future<bool> unlockStaffAlertSound() async =>
+    (await _menuAppUnlockStaffAlerts().toDart).toDart;
+
 Future<bool> refreshSubscription(String token) async =>
     (await _menuAppRefreshPush(token.toJS).toDart).toDart;

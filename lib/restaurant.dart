@@ -108,6 +108,18 @@ class _RestaurantPageState extends State<RestaurantPage> {
     if (!bound && mounted && api.session == session) pushBoundSession = null;
   }
 
+  Future<void> activateAlertSound() async {
+    final enabled = await enableStaffAlertSound();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled ? 'Sonido de avisos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
+        ),
+      ),
+    );
+  }
+
   Future<void> openNotification() async {
     final session = api.session;
     if (role == null || session == null) return;
@@ -355,8 +367,14 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final url = fixedUrl ?? table['qrUrl'] as String?;
     final status = table['status'] as String?;
     final ready = (table['readyCount'] as num? ?? 0).toInt();
+    final calls = (table['callCount'] as num? ?? 0).toInt();
     final colors = Theme.of(context).colorScheme;
-    final (state, accent) = ready > 0
+    final (state, accent) = calls > 0
+        ? (
+            '$calls ${calls == 1 ? 'llamada pendiente' : 'llamadas pendientes'}',
+            colors.warning,
+          )
+        : ready > 0
         ? (
             '$ready ${ready == 1 ? 'pedido listo' : 'pedidos listos'} · retirar',
             colors.success,
@@ -368,18 +386,28 @@ class _RestaurantPageState extends State<RestaurantPage> {
             _ => ('Libre', colors.onSurfaceVariant),
           };
     return Card(
-      color: ready > 0 ? colors.primaryContainer : null,
+      color: calls > 0
+          ? colors.errorContainer
+          : ready > 0 || status == 'bill_requested'
+          ? colors.primaryContainer
+          : null,
       child: Column(
         children: [
           ListTile(
             leading: Badge(
-              isLabelVisible: ready > 0,
-              label: Text('$ready'),
+              isLabelVisible: ready > 0 || calls > 0,
+              label: Text('${calls > 0 ? calls : ready}'),
               child: Icon(
-                ready > 0
+                calls > 0
+                    ? Icons.notifications_active_outlined
+                    : ready > 0
                     ? Icons.room_service_outlined
                     : Icons.table_restaurant_outlined,
-                color: ready > 0 ? colors.success : null,
+                color: calls > 0
+                    ? colors.warning
+                    : ready > 0
+                    ? colors.success
+                    : null,
               ),
             ),
             title: Text(label),
@@ -474,6 +502,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
         if (role != null) ...[
           if (kIsWeb)
             IconButton(
+              tooltip: 'Activar sonido de avisos',
+              onPressed: activateAlertSound,
+              icon: const Icon(Icons.volume_up_outlined),
+            ),
+          if (kIsWeb)
+            IconButton(
               tooltip: 'Activar notificaciones en este dispositivo',
               onPressed: () => enablePush(context, api),
               icon: const Icon(Icons.notifications_active_outlined),
@@ -550,8 +584,25 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _accountsCard(),
                 Card(
                   child: ListTile(
+                    leading: const _TileIcon(
+                      Icons.notifications_active_outlined,
+                    ),
+                    title: const Text('Servicio'),
+                    subtitle: const Text(
+                      'Pedidos listos, llamadas y solicitudes de cuenta',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => ServiceQueuePage(api: api),
+                      ),
+                    ),
+                  ),
+                ),
+                Card(
+                  child: ListTile(
                     leading: const _TileIcon(Icons.receipt_long_outlined),
-                    title: const Text('Pedidos'),
+                    title: const Text('Todos los pedidos'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(

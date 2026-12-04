@@ -183,6 +183,10 @@ class _KitchenPageState extends State<KitchenPage> {
   late final queue = widget.api
       .watchOrders('/staff/kitchen/queue')
       .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
+  StreamSubscription<Map<String, dynamic>>? queueAlerts;
+  final Set<int> knownOrderIds = {};
+  final Set<int> newOrderIds = {};
+  bool receivedInitialQueue = false;
   Timer? clock;
   DateTime now = DateTime.now();
   int lateAfterMinutes = 12;
@@ -197,6 +201,27 @@ class _KitchenPageState extends State<KitchenPage> {
   void initState() {
     super.initState();
     unawaited(setKitchenDisplayAwake(true));
+    queueAlerts = queue.listen((data) {
+      final orders = (data['orders'] as List? ?? const [])
+          .cast<Map<String, dynamic>>();
+      var changed = false;
+      for (final order in orders) {
+        final id = order['id'] as int;
+        if (!receivedInitialQueue) {
+          knownOrderIds.add(id);
+        } else if (knownOrderIds.add(id)) {
+          if (order['status'] == 'received') {
+            newOrderIds.add(id);
+            changed = true;
+          }
+        }
+        if (order['status'] != 'received' && newOrderIds.remove(id)) {
+          changed = true;
+        }
+      }
+      receivedInitialQueue = true;
+      if (changed && mounted) setState(() {});
+    }, onError: (Object _) {});
     clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => now = DateTime.now());
     });
@@ -204,9 +229,22 @@ class _KitchenPageState extends State<KitchenPage> {
 
   @override
   void dispose() {
+    unawaited(queueAlerts?.cancel());
     clock?.cancel();
     unawaited(setKitchenDisplayAwake(false));
     super.dispose();
+  }
+
+  Future<void> enableSound() async {
+    final enabled = await enableStaffAlertSound();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled ? 'Sonido de pedidos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
+        ),
+      ),
+    );
   }
 
   Future<void> advance(Map<String, dynamic> order) async {
@@ -454,6 +492,11 @@ class _KitchenPageState extends State<KitchenPage> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Activar sonido de pedidos',
+            onPressed: enableSound,
+            icon: const Icon(Icons.volume_up_outlined),
+          ),
           IconButton(
             tooltip: 'Activar avisos de pedidos',
             onPressed: () => enablePush(context, widget.api),
@@ -714,17 +757,22 @@ class _KitchenPageState extends State<KitchenPage> {
         ? null
         : elapsed(order['startedAt']);
     final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
+    final isNew = newOrderIds.contains(id);
+    final colors = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: overdue
-              ? Theme.of(context).colorScheme.warning
-              : Theme.of(context).colorScheme.outlineVariant,
-          width: overdue ? 2 : 1,
+          color: isNew
+              ? colors.primary
+              : overdue
+              ? colors.warning
+              : colors.outlineVariant,
+          width: isNew || overdue ? 2.5 : 1,
         ),
       ),
+      color: isNew ? colors.primaryContainer.withValues(alpha: .38) : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -745,6 +793,10 @@ class _KitchenPageState extends State<KitchenPage> {
                           height: 1,
                         ),
                       ),
+                      if (isNew) ...[
+                        const SizedBox(height: 7),
+                        StatusLabel('NUEVO PEDIDO', color: colors.primary),
+                      ],
                       const SizedBox(height: 6),
                       Text(
                         '${received ? 'EN COLA' : 'PREPARANDO'} · ${elapsedLabel(age)}',

@@ -3,14 +3,14 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // Keep the system notification visible while MenuApp is open; the page handles its own sound.
-    const focused = windows.find(client => client.focused && client.visibilityState === 'visible');
+    const appIsOpen = windows.length > 0;
     return self.registration.showNotification(data.title || 'MenuApp', {
       body: data.body || 'Tienes una actualización.',
       icon: data.icon || '/icons/Icon-192.png',
       badge: '/icons/Icon-192.png',
       tag: data.tag || 'menuapp-update',
       vibrate: data.vibration || [180, 100, 180],
-      silent: Boolean(focused),
+      silent: appIsOpen,
       data: { url: data.url || '/' }
     });
   })());

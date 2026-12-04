@@ -6,6 +6,7 @@ import 'api.dart';
 import 'checkout.dart';
 import 'night_theme.dart';
 import 'products.dart';
+import 'push_notifications.dart';
 
 const _steps = ['Recibido', 'En preparación', 'Listo', 'Entregado'];
 const _stepIcons = [
@@ -709,6 +710,202 @@ class _OrdersPageState extends State<OrdersPage> {
       ),
     ),
   );
+}
+
+class ServiceQueuePage extends StatefulWidget {
+  const ServiceQueuePage({super.key, required this.api});
+  final Api api;
+
+  @override
+  State<ServiceQueuePage> createState() => _ServiceQueuePageState();
+}
+
+class _ServiceQueuePageState extends State<ServiceQueuePage> {
+  late final updates = widget.api
+      .watchOrders('/staff/orders')
+      .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
+  final Set<int> busyOrders = {};
+
+  Future<void> enableSound() async {
+    final enabled = await enableStaffAlertSound();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled ? 'Sonido de avisos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> markDelivered(Map<String, dynamic> order) async {
+    final id = order['id'] as int;
+    setState(() => busyOrders.add(id));
+    try {
+      await widget.api.request(
+        '/staff/orders/$id/advance',
+        body: {'status': 'ready'},
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => busyOrders.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Servicio'),
+      actions: [
+        IconButton(
+          tooltip: 'Activar sonido de avisos',
+          onPressed: enableSound,
+          icon: const Icon(Icons.volume_up_outlined),
+        ),
+      ],
+    ),
+    body: StreamBuilder<Map<String, dynamic>>(
+      stream: updates,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text(apiMessage(snapshot.error)));
+        }
+        final data = snapshot.data;
+        if (data == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final orders = (data['orders'] as List? ?? const [])
+            .cast<Map<String, dynamic>>();
+        final visits = (data['visits'] as List? ?? const [])
+            .cast<Map<String, dynamic>>();
+        final ready =
+            orders.where((order) => order['status'] == 'ready').toList()..sort(
+              (a, b) =>
+                  DateTime.parse(
+                    a['readyAt'] as String? ?? a['createdAt'] as String,
+                  ).compareTo(
+                    DateTime.parse(
+                      b['readyAt'] as String? ?? b['createdAt'] as String,
+                    ),
+                  ),
+            );
+        final calls = visits.where((visit) => visit['callId'] != null).toList();
+        final bills = visits
+            .where((visit) => visit['status'] == 'bill_requested')
+            .toList();
+        final pendingCount = ready.length + calls.length + bills.length;
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: pendingCount > 0
+                  ? Theme.of(context).colorScheme.primaryContainer
+                  : null,
+              child: ListTile(
+                leading: Icon(
+                  pendingCount > 0
+                      ? Icons.notifications_active_outlined
+                      : Icons.task_alt_outlined,
+                ),
+                title: Text(
+                  pendingCount == 0
+                      ? 'Todo atendido'
+                      : '$pendingCount ${pendingCount == 1 ? 'pendiente' : 'pendientes'}',
+                ),
+                subtitle: const Text(
+                  'Los avisos permanecen aquí hasta que se entreguen o atiendan.',
+                ),
+              ),
+            ),
+            const SectionHeading('Pedidos listos para llevar'),
+            if (ready.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay pedidos listos.')),
+              ),
+            for (final order in ready) _readyCard(order),
+            const SectionHeading('Llamadas de mesas'),
+            if (calls.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay llamadas pendientes.')),
+              ),
+            for (final visit in calls)
+              VisitCheckout(
+                key: ValueKey('call-${visit['callId']}'),
+                api: widget.api,
+                visit: visit,
+                staff: true,
+                role: 'waiter',
+                alertsOnly: true,
+              ),
+            const SectionHeading('Solicitudes de cuenta'),
+            if (bills.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay cuentas solicitadas.')),
+              ),
+            for (final visit in bills)
+              VisitCheckout(
+                key: ValueKey('bill-${visit['id']}'),
+                api: widget.api,
+                visit: visit,
+                staff: true,
+                role: 'waiter',
+              ),
+          ],
+        );
+      },
+    ),
+  );
+
+  Widget _readyCard(Map<String, dynamic> order) {
+    final id = order['id'] as int;
+    final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: colors.primaryContainer.withValues(alpha: .45),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.primary, width: 2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.room_service_outlined, color: colors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${order['table']} · Pedido #$id',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                const StatusLabel('LISTO', color: Colors.green),
+              ],
+            ),
+            const SizedBox(height: 8),
+            for (final line in lines)
+              Text('${line['quantity']} × ${line['name']}'),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: busyOrders.contains(id)
+                  ? null
+                  : () => markDelivered(order),
+              icon: const Icon(Icons.check_circle_outline),
+              label: Text(
+                busyOrders.contains(id) ? 'Actualizando…' : 'Marcar entregado',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ConsumptionDetails extends StatelessWidget {

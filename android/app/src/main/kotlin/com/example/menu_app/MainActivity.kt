@@ -7,7 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import io.flutter.embedding.engine.FlutterEngine
@@ -17,7 +17,6 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val alertAction = "com.example.menu_app.OPEN_ALERT"
     private var ordersChannel: MethodChannel? = null
-    private val serviceVibration = longArrayOf(0, 180, 90, 220)
     private val notificationManager get() = getSystemService(NotificationManager::class.java)
     private val alertTypes = listOf(
         "new_order", "order_ready_for_pickup", "order_unready", "waiter_called",
@@ -46,8 +45,7 @@ class MainActivity : FlutterActivity() {
                 "prepare" -> {
                     if (Build.VERSION.SDK_INT >= 26) {
                         alertTypes.forEach { type ->
-                            val sound = alertSound(type)
-                            createChannel("${type}_v2", alertTitle(type), sound, alertVibration(type))
+                            createChannel("${type}_v3", alertTitle(type))
                         }
                     }
                     val preferences = getPreferences(MODE_PRIVATE)
@@ -67,6 +65,11 @@ class MainActivity : FlutterActivity() {
                     if (type != null && id != null && table != null) showAlert(type, id, table, body)
                     result.success(null)
                 }
+                "playSound" -> {
+                    val type = call.argument<String>("type")
+                    if (type != null) playStaffAlertSound(type)
+                    result.success(null)
+                }
                 "clear" -> {
                     notificationManager.cancelAll()
                     result.success(null)
@@ -82,11 +85,22 @@ class MainActivity : FlutterActivity() {
         if (intent.action == alertAction) ordersChannel?.invokeMethod("alertOpened", null)
     }
 
-    private fun createChannel(id: String, name: String, sound: Uri, vibration: LongArray) {
+    private fun createChannel(id: String, name: String) {
         val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
-        channel.setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
-        channel.vibrationPattern = vibration
+        channel.setSound(null, null)
+        channel.enableVibration(false)
         notificationManager.createNotificationChannel(channel)
+    }
+
+    private fun playStaffAlertSound(type: String) {
+        if (type !in alertTypes) return
+        val resource = resources.getIdentifier(alertSoundResource(type), "raw", packageName)
+        if (resource == 0) return
+        MediaPlayer.create(this, resource)?.let { player ->
+            player.setOnCompletionListener { it.release() }
+            player.setOnErrorListener { media, _, _ -> media.release(); true }
+            player.start()
+        }
     }
 
     private fun alertTitle(type: String) = when (type) {
@@ -104,8 +118,7 @@ class MainActivity : FlutterActivity() {
         else -> "Aviso de MenuApp"
     }
 
-    private fun alertSound(type: String): Uri {
-        val resource = when (type) {
+    private fun alertSoundResource(type: String): String = when (type) {
             "new_order" -> "new_order"
             "order_ready_for_pickup" -> "alert_ready"
             "order_unready" -> "alert_unready"
@@ -117,18 +130,6 @@ class MainActivity : FlutterActivity() {
             "kitchen_help_acknowledged", "product_stockout_acknowledged" -> "alert_ack"
             else -> "alert_reopened"
         }
-        return Uri.parse("android.resource://$packageName/raw/$resource")
-    }
-
-    private fun alertVibration(type: String) = when (type) {
-        "payment_confirmed" -> longArrayOf(0, 100, 70, 100, 70, 260)
-        "kitchen_help" -> longArrayOf(0, 160, 60, 160, 60, 260)
-        "product_unavailable" -> longArrayOf(0, 280, 100, 280)
-        "order_unready" -> longArrayOf(0, 80, 60, 80, 60, 180)
-        "bill_requested" -> longArrayOf(0, 220, 80, 220)
-        "bill_reopened" -> longArrayOf(0, 300, 80, 160)
-        else -> serviceVibration
-    }
 
     private fun alertIcon(type: String): Int {
         val name = when (type) {
@@ -150,7 +151,7 @@ class MainActivity : FlutterActivity() {
         if (!notificationManager.areNotificationsEnabled()) return
         if (type !in alertTypes) return
         val title = alertTitle(type)
-        val channel = "${type}_v2"
+        val channel = "${type}_v3"
         val detail = body ?: when (type) {
             "new_order" -> "$table · Pedido #$id"
             "order_ready_for_pickup" -> "$table · Pedido #$id"
@@ -172,8 +173,8 @@ class MainActivity : FlutterActivity() {
             Notification.Builder(this, channel)
         } else {
             Notification.Builder(this).setPriority(Notification.PRIORITY_HIGH)
-                .setSound(alertSound(type))
-                .setVibrate(alertVibration(type))
+                .setSound(null)
+                .setVibrate(longArrayOf(0))
         }
         notificationManager.notify("$type:$id", 0, builder
             .setSmallIcon(alertIcon(type).takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info)

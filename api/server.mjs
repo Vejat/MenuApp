@@ -191,28 +191,50 @@ async function route(request, response) {
       return { users: rows };
     }
     if (method === 'POST' && path === '/admin/users') {
-      const { username, role: newRole } = await readBody(request);
-      if (typeof username !== 'string' || !/^[a-z0-9_.-]{3,64}$/.test(username) || !['admin','kitchen','waiter','cashier'].includes(newRole)) throw new ApiError(400, 'Revisa el usuario y el perfil.');
-      const password = randomBytes(18).toString('base64url');
+      const { username, role: newRole, password: rawPassword } = await readBody(request);
+      if (typeof username !== 'string' || !/^[a-z0-9_.-]{3,64}$/.test(username) ||
+          !['admin','kitchen','waiter','cashier'].includes(newRole)) {
+        throw new ApiError(400, 'Revisa el usuario y el perfil.');
+      }
+      if (typeof rawPassword !== 'string' || rawPassword.trim().length < 8 || rawPassword.length > 128) {
+        throw new ApiError(400, 'La contraseña debe tener entre 8 y 128 caracteres.');
+      }
+      const password = rawPassword.trim();
       try {
         await database.query('INSERT INTO staff (username,password_hash,role) VALUES ($1,$2,$3)', [username, passwordHash(password), newRole]);
       } catch (error) {
         if (error.code === '23505') throw new ApiError(409, 'Ese usuario ya existe.');
         throw error;
       }
-      return { username, role: newRole, password };
+      return { username, role: newRole };
     }
     const match = /^\/admin\/users\/([a-z0-9_.-]{3,64})\/(reset|disable)$/.exec(path);
     if (method === 'POST' && match) {
       const [, username, action] = match;
-      if (username === 'admin') throw new ApiError(400, 'No puedes desactivar la cuenta principal.');
-      const password = action === 'reset' ? randomBytes(18).toString('base64url') : null;
+      if (username === 'admin' && action === 'disable') {
+        throw new ApiError(400, 'No puedes desactivar la cuenta principal.');
+      }
+      let password = null;
+      if (action === 'reset') {
+        const { password: rawPassword } = await readBody(request);
+        if (typeof rawPassword !== 'string' || rawPassword.trim().length < 8 || rawPassword.length > 128) {
+          throw new ApiError(400, 'La contraseña debe tener entre 8 y 128 caracteres.');
+        }
+        password = rawPassword.trim();
+      }
       const result = action === 'reset'
         ? await database.query('UPDATE staff SET password_hash=$2, enabled=true WHERE username=$1', [username, passwordHash(password)])
         : await database.query('UPDATE staff SET enabled=false WHERE username=$1', [username]);
       if (!result.rowCount) throw new ApiError(404, 'No encontramos ese usuario.');
-      await database.query('DELETE FROM staff_sessions WHERE username=$1', [username]);
-      return { username, password };
+      if (action === 'reset') {
+        await database.query(
+          'DELETE FROM staff_sessions WHERE username=$1 AND token_hash<>$2',
+          [username, digest(bearer(request))],
+        );
+      } else {
+        await database.query('DELETE FROM staff_sessions WHERE username=$1', [username]);
+      }
+      return { username };
     }
   }
   if (method === 'GET' && path === '/healthz') {

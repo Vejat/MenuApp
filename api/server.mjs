@@ -422,18 +422,18 @@ async function route(request, response) {
     const period = url.searchParams.get('period') ?? 'month';
     if (!['today', 'week', 'month', '30d'].includes(period)) throw new ApiError(400, 'Periodo de estadísticas inválido.');
     const bounds = `WITH local_clock AS (
-      SELECT now() AS current_time,
+      SELECT now() AS db_now,
         date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
         date_trunc('week', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS week_start,
         date_trunc('month', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS month_start
     ), selected AS (
       SELECT CASE $1 WHEN 'today' THEN today_start WHEN 'week' THEN week_start
-        WHEN 'month' THEN month_start ELSE current_time - interval '30 days' END AS start_at,
-        current_time AS end_at FROM local_clock
+        WHEN 'month' THEN month_start ELSE db_now - interval '30 days' END AS start_at,
+        db_now AS end_at FROM local_clock
     )`;
     const [summaryResult, trendResult, tablesResult, kitchenResult, serviceResult, stockoutsResult, productsResult, usageResult, methodsResult] = await Promise.all([
       database.query(`WITH local_clock AS (
-        SELECT now() AS current_time,
+        SELECT now() AS db_now,
           date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
           date_trunc('week', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS week_start,
           date_trunc('month', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS month_start
@@ -446,9 +446,9 @@ async function route(request, response) {
           COUNT(*) FILTER (WHERE paid_at >= month_start)::integer AS "monthCount",
           COALESCE(AVG(bill_total) FILTER (WHERE paid_at >= month_start), 0)::float8 AS "monthAverage",
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= week_start - interval '7 days'
-            AND paid_at < LEAST(week_start, week_start - interval '7 days' + (current_time - week_start))), 0)::float8 AS "previousWeekTotal",
+            AND paid_at < LEAST(week_start, week_start - interval '7 days' + (db_now - week_start))), 0)::float8 AS "previousWeekTotal",
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= month_start - interval '1 month'
-            AND paid_at < LEAST(month_start, month_start - interval '1 month' + (current_time - month_start))), 0)::float8 AS "previousMonthTotal"
+            AND paid_at < LEAST(month_start, month_start - interval '1 month' + (db_now - month_start))), 0)::float8 AS "previousMonthTotal"
         FROM visits CROSS JOIN local_clock WHERE paid_at IS NOT NULL`),
       database.query(`WITH days AS (
         SELECT day::date AS day FROM generate_series(

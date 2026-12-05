@@ -13,6 +13,9 @@ const _periodLabels = {
   'week': 'Esta semana',
   'month': 'Este mes',
   '30d': 'Últimos 30 días',
+  '90d': 'Últimos 3 meses',
+  '180d': 'Últimos 6 meses',
+  '365d': 'Últimos 12 meses',
 };
 
 class CashierStatisticsMenu extends StatelessWidget {
@@ -303,24 +306,12 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
   };
 
   Map<String, dynamic> get _summary => data!['summary'] as Map<String, dynamic>;
-  int get _periodTotal => switch (period) {
-    'today' => (_summary['todayTotal'] as num).toInt(),
-    'week' => (_summary['weekTotal'] as num).toInt(),
-    'month' => (_summary['monthTotal'] as num).toInt(),
-    _ => (data!['trend'] as List).fold<int>(
-      0,
-      (sum, day) => sum + ((day['total'] as num).toInt()),
-    ),
-  };
-  int get _periodCount => switch (period) {
-    'today' => (_summary['todayCount'] as num).toInt(),
-    'week' => (_summary['weekCount'] as num).toInt(),
-    'month' => (_summary['monthCount'] as num).toInt(),
-    _ => (data!['trend'] as List).fold<int>(
-      0,
-      (sum, day) => sum + ((day['count'] as num).toInt()),
-    ),
-  };
+  int get _periodTotal =>
+      ((data!['selectedSales'] as Map<String, dynamic>)['total'] as num)
+          .toInt();
+  int get _periodCount =>
+      ((data!['selectedSales'] as Map<String, dynamic>)['count'] as num)
+          .toInt();
 
   List<Widget> _sales(BuildContext context) => [
     _SummaryTile(
@@ -346,8 +337,15 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
                     as num)
                 .round(),
       ),
-    const SectionHeading('Ventas pagadas · últimos 30 días'),
-    _SalesChart(points: (data!['trend'] as List).cast<Map<String, dynamic>>()),
+    SectionHeading(
+      data!['trendUnit'] == 'month'
+          ? 'Ventas por mes · ${_periodLabels[period]}'
+          : 'Ventas diarias · últimos 30 días',
+    ),
+    _SalesChart(
+      points: (data!['trend'] as List).cast<Map<String, dynamic>>(),
+      monthly: data!['trendUnit'] == 'month',
+    ),
     const SectionHeading('Medios de pago'),
     for (final method
         in (data!['methods'] as List).cast<Map<String, dynamic>>())
@@ -365,7 +363,7 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
       child: Padding(
         padding: EdgeInsets.all(14),
         child: Text(
-          'Las ventas se contabilizan cuando la cuenta queda pagada. Las cuentas abiertas no se incluyen.',
+          'Las ventas se contabilizan cuando la cuenta queda pagada. Las cuentas abiertas no se incluyen. En los filtros largos, el primer mes del gráfico puede ser parcial.',
         ),
       ),
     ),
@@ -406,12 +404,16 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         value: _duration((kitchen['avgTotalSeconds'] as num).toDouble()),
       ),
       _MetricCard(
-        label: 'Promedio de preparación',
-        value: _duration((kitchen['avgCookingSeconds'] as num).toDouble()),
+        label: 'Desde que entra hasta que cocina inicia',
+        value: _duration((kitchen['avgWaitSeconds'] as num).toDouble()),
       ),
       _MetricCard(
-        label: 'Promedio listo hasta entrega',
-        value: _duration((kitchen['avgPickupSeconds'] as num).toDouble()),
+        label: 'Desde preparación hasta listo',
+        value: _duration((kitchen['avgPreparationSeconds'] as num).toDouble()),
+      ),
+      _MetricCard(
+        label: 'Desde listo hasta entrega en mesa',
+        value: _duration((kitchen['avgDeliverySeconds'] as num).toDouble()),
       ),
       _MetricCard(
         label: 'Avisos de productos agotados',
@@ -425,7 +427,7 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         child: Padding(
           padding: EdgeInsets.all(14),
           child: Text(
-            'Los promedios usan pedidos creados durante el periodo. El tiempo de entrega solo cuenta pedidos con hora de retiro registrada.',
+            'Se cuentan pedidos del periodo con sus marcas de tiempo registradas; los registros antiguos sin hora real de cambio se excluyen. La entrega termina cuando el garzón marca el pedido como entregado.',
           ),
         ),
       ),
@@ -434,6 +436,7 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
 
   List<Widget> _service() {
     final service = data!['service'] as Map<String, dynamic>;
+    final billTiming = data!['billTiming'] as Map<String, dynamic>;
     return [
       _MetricCard(label: 'Llamados atendidos', value: '${service['attended']}'),
       _MetricCard(
@@ -444,11 +447,21 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         label: 'Llamados todavía pendientes',
         value: '${service['pending']}',
       ),
+      _MetricCard(
+        label: 'Desde que piden la cuenta hasta que pagan',
+        value: _duration(
+          (billTiming['avgBillToPaymentSeconds'] as num).toDouble(),
+        ),
+      ),
+      _MetricCard(
+        label: 'Desde que se abre la mesa hasta el pago',
+        value: _duration((billTiming['avgVisitSeconds'] as num).toDouble()),
+      ),
       const Card(
         child: Padding(
           padding: EdgeInsets.all(14),
           child: Text(
-            'El tiempo se calcula entre el llamado del cliente y la marca de atención del personal.',
+            'Los tiempos de cuenta empiezan a registrarse desde esta actualización. El tiempo de entrega termina cuando el garzón marca el pedido como entregado en mesa.',
           ),
         ),
       ),
@@ -552,8 +565,9 @@ String _duration(double seconds) {
 }
 
 class _SalesChart extends StatelessWidget {
-  const _SalesChart({required this.points});
+  const _SalesChart({required this.points, required this.monthly});
   final List<Map<String, dynamic>> points;
+  final bool monthly;
 
   @override
   Widget build(BuildContext context) {
@@ -607,7 +621,10 @@ class _SalesChart extends StatelessWidget {
             const SizedBox(height: 8),
             const Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [Text('Hace 30 días'), Text('Hoy')],
+              children: [
+                Text(monthly ? 'Mes más antiguo' : 'Hace 30 días'),
+                Text(monthly ? 'Mes actual' : 'Hoy'),
+              ],
             ),
           ],
         ),

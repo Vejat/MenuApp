@@ -93,6 +93,7 @@ ALTER TABLE visits
   ADD COLUMN IF NOT EXISTS bill_method text CHECK (bill_method IN ('transfer', 'cash', 'card')),
   ADD COLUMN IF NOT EXISTS bill_total bigint,
   ADD COLUMN IF NOT EXISTS paid_at timestamptz,
+  ADD COLUMN IF NOT EXISTS bill_requested_at timestamptz,
   ADD COLUMN IF NOT EXISTS paid_by text REFERENCES staff,
   ADD COLUMN IF NOT EXISTS review boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS visits_payment_history

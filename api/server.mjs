@@ -420,7 +420,7 @@ async function route(request, response) {
     const { role } = await staffAccount(request);
     if (!['admin', 'cashier'].includes(role)) throw new ApiError(403, 'Solo caja o administración puede ver estadísticas.');
     const period = url.searchParams.get('period') ?? 'month';
-    if (!['today', 'week', 'month', '30d'].includes(period)) throw new ApiError(400, 'Periodo de estadísticas inválido.');
+    if (!['today', 'week', 'month', '30d', '90d', '180d', '365d'].includes(period)) throw new ApiError(400, 'Periodo de estadísticas inválido.');
     const bounds = `WITH local_clock AS (
       SELECT now() AS db_now,
         date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
@@ -428,10 +428,44 @@ async function route(request, response) {
         date_trunc('month', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS month_start
     ), selected AS (
       SELECT CASE $1 WHEN 'today' THEN today_start WHEN 'week' THEN week_start
-        WHEN 'month' THEN month_start ELSE db_now - interval '30 days' END AS start_at,
+        WHEN 'month' THEN month_start
+        WHEN '30d' THEN db_now - interval '30 days'
+        WHEN '90d' THEN db_now - interval '3 months'
+        WHEN '180d' THEN db_now - interval '6 months'
+        ELSE db_now - interval '12 months' END AS start_at,
         db_now AS end_at FROM local_clock
     )`;
-    const [summaryResult, trendResult, tablesResult, kitchenResult, serviceResult, stockoutsResult, productsResult, usageResult, methodsResult] = await Promise.all([
+    const monthlyTrend = ['90d', '180d', '365d'].includes(period);
+    const trendQuery = monthlyTrend
+      ? `WITH local_clock AS (
+          SELECT now() AS db_now,
+            now() AT TIME ZONE 'America/Santiago' AS local_now,
+            date_trunc('month', now() AT TIME ZONE 'America/Santiago') AS month_start
+        ), months AS (
+          SELECT month::date AS month FROM local_clock, generate_series(
+            month_start - CASE $1 WHEN '90d' THEN interval '3 months'
+              WHEN '180d' THEN interval '6 months' ELSE interval '12 months' END,
+            month_start, interval '1 month'
+          ) AS generated(month)
+        ) SELECT to_char(months.month, 'YYYY-MM') AS day,
+          COALESCE(SUM(visits.bill_total), 0)::float8 AS total, COUNT(visits.id)::integer AS count
+        FROM months LEFT JOIN visits ON visits.paid_at IS NOT NULL
+          AND visits.paid_at >= (SELECT db_now - CASE $1 WHEN '90d' THEN interval '3 months'
+            WHEN '180d' THEN interval '6 months' ELSE interval '12 months' END FROM local_clock)
+          AND visits.paid_at < (SELECT db_now FROM local_clock)
+          AND date_trunc('month', visits.paid_at AT TIME ZONE 'America/Santiago') = months.month
+        GROUP BY months.month ORDER BY months.month`
+      : `WITH days AS (
+          SELECT day::date AS day FROM generate_series(
+            (now() AT TIME ZONE 'America/Santiago')::date - 29,
+            (now() AT TIME ZONE 'America/Santiago')::date, interval '1 day'
+          ) AS generated(day)
+        ) SELECT days.day::text AS day, COALESCE(SUM(visits.bill_total), 0)::float8 AS total,
+          COUNT(visits.id)::integer AS count
+        FROM days LEFT JOIN visits ON visits.paid_at IS NOT NULL
+          AND (visits.paid_at AT TIME ZONE 'America/Santiago')::date = days.day
+        GROUP BY days.day ORDER BY days.day`;
+    const [summaryResult, trendResult, salesResult, tablesResult, kitchenResult, serviceResult, billTimingResult, stockoutsResult, productsResult, usageResult, methodsResult] = await Promise.all([
       database.query(`WITH local_clock AS (
         SELECT now() AS db_now,
           date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
@@ -450,16 +484,12 @@ async function route(request, response) {
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= month_start - interval '1 month'
             AND paid_at < LEAST(month_start, month_start - interval '1 month' + (db_now - month_start))), 0)::float8 AS "previousMonthTotal"
         FROM visits CROSS JOIN local_clock WHERE paid_at IS NOT NULL`),
-      database.query(`WITH days AS (
-        SELECT day::date AS day FROM generate_series(
-          (now() AT TIME ZONE 'America/Santiago')::date - 29,
-          (now() AT TIME ZONE 'America/Santiago')::date, interval '1 day'
-        ) AS generated(day)
-      ) SELECT days.day::text AS day, COALESCE(SUM(visits.bill_total), 0)::float8 AS total,
-        COUNT(visits.id)::integer AS count
-        FROM days LEFT JOIN visits ON visits.paid_at IS NOT NULL
-          AND (visits.paid_at AT TIME ZONE 'America/Santiago')::date = days.day
-        GROUP BY days.day ORDER BY days.day`),
+      database.query(trendQuery, monthlyTrend ? [period] : []),
+      database.query(`${bounds}
+        SELECT COALESCE(SUM(bill_total), 0)::float8 AS total, COUNT(*)::integer AS count,
+          COALESCE(AVG(bill_total), 0)::float8 AS average
+        FROM visits CROSS JOIN selected
+        WHERE paid_at >= selected.start_at AND paid_at < selected.end_at`, [period]),
       database.query(`${bounds}
         SELECT dining_tables.label, COALESCE(SUM(visits.bill_total), 0)::float8 AS total,
           COUNT(visits.id)::integer AS visits,
@@ -474,11 +504,13 @@ async function route(request, response) {
         SELECT COUNT(*) FILTER (WHERE orders.ready_at IS NOT NULL)::integer AS completed,
           COUNT(*) FILTER (WHERE orders.ready_at IS NULL)::integer AS pending,
           COALESCE(AVG(EXTRACT(EPOCH FROM (orders.ready_at - orders.created_at)))
-            FILTER (WHERE orders.ready_at IS NOT NULL), 0)::float8 AS "avgTotalSeconds",
+            FILTER (WHERE orders.ready_at > orders.created_at), 0)::float8 AS "avgTotalSeconds",
+          COALESCE(AVG(EXTRACT(EPOCH FROM (orders.started_at - orders.created_at)))
+            FILTER (WHERE orders.started_at > orders.created_at), 0)::float8 AS "avgWaitSeconds",
           COALESCE(AVG(EXTRACT(EPOCH FROM (orders.ready_at - orders.started_at)))
-            FILTER (WHERE orders.ready_at IS NOT NULL AND orders.started_at IS NOT NULL), 0)::float8 AS "avgCookingSeconds",
+            FILTER (WHERE orders.ready_at > orders.started_at), 0)::float8 AS "avgPreparationSeconds",
           COALESCE(AVG(EXTRACT(EPOCH FROM (orders.delivered_at - orders.ready_at)))
-            FILTER (WHERE orders.delivered_at IS NOT NULL), 0)::float8 AS "avgPickupSeconds"
+            FILTER (WHERE orders.delivered_at > orders.ready_at), 0)::float8 AS "avgDeliverySeconds"
         FROM orders CROSS JOIN selected
         WHERE orders.created_at >= selected.start_at AND orders.created_at < selected.end_at`, [period]),
       database.query(`${bounds}
@@ -488,6 +520,13 @@ async function route(request, response) {
             FILTER (WHERE attended_at IS NOT NULL), 0)::float8 AS "avgResponseSeconds"
         FROM waiter_calls CROSS JOIN selected
         WHERE requested_at >= selected.start_at AND requested_at < selected.end_at`, [period]),
+      database.query(`${bounds}
+        SELECT COUNT(*) FILTER (WHERE bill_requested_at IS NOT NULL)::integer AS completed,
+          COALESCE(AVG(EXTRACT(EPOCH FROM (paid_at - bill_requested_at)))
+            FILTER (WHERE bill_requested_at IS NOT NULL), 0)::float8 AS "avgBillToPaymentSeconds",
+          COALESCE(AVG(EXTRACT(EPOCH FROM (paid_at - opened_at))), 0)::float8 AS "avgVisitSeconds"
+        FROM visits CROSS JOIN selected
+        WHERE paid_at >= selected.start_at AND paid_at < selected.end_at`, [period]),
       database.query(`${bounds}
         SELECT COUNT(*)::integer AS reported,
           COUNT(*) FILTER (WHERE resolved_at IS NULL)::integer AS pending,
@@ -519,14 +558,17 @@ async function route(request, response) {
     return {
       summary: summaryResult.rows[0],
       trend: trendResult.rows,
+      selectedSales: salesResult.rows[0],
       tables: tablesResult.rows,
       kitchen: kitchenResult.rows[0],
       stockouts: stockoutsResult.rows[0],
       service: serviceResult.rows[0],
+      billTiming: billTimingResult.rows[0],
       products: productsResult.rows,
       usage: usageResult.rows[0],
       methods: methodsResult.rows,
       period,
+      trendUnit: monthlyTrend ? 'month' : 'day',
     };
   }
   const paymentRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/payment$/i.exec(path);

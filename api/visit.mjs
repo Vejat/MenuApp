@@ -113,7 +113,7 @@ export function guestAction(database, sessionHash, action, body) {
       const [summary] = await visitSummary(client, visit.id);
       if (!summary.orderCount) throw new ApiError(409, 'La mesa aún no tiene pedidos.');
       await client.query(
-        "UPDATE visits SET status = 'bill_requested', bill_method = $2, bill_total = $3 WHERE id = $1",
+        "UPDATE visits SET status = 'bill_requested', bill_method = $2, bill_total = $3, bill_requested_at = now() WHERE id = $1",
         [visit.id, body.method, summary.total],
       );
     }
@@ -145,7 +145,7 @@ export function staffVisitAction(database, visitId, action, body, username) {
         break;
       case 'reopen':
         if (visit.status !== 'bill_requested') throw new ApiError(409, 'La cuenta ya cambió.');
-        await client.query("UPDATE visits SET status = 'open', bill_method = NULL, bill_total = NULL WHERE id = $1", [visitId]);
+        await client.query("UPDATE visits SET status = 'open', bill_method = NULL, bill_total = NULL, bill_requested_at = NULL WHERE id = $1", [visitId]);
         return { id: visitId, table: visit.label, actor: username };
       case 'pay':
         if (visit.status === 'paid' && body.total === Number(visit.bill_total) && body.method === visit.bill_method) break;

@@ -10,6 +10,9 @@ import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
@@ -70,6 +73,11 @@ class MainActivity : FlutterActivity() {
                     if (type != null) playStaffAlertSound(type)
                     result.success(null)
                 }
+                "vibrate" -> {
+                    val type = call.argument<String>("type")
+                    if (type != null) vibrateStaffAlert(type)
+                    result.success(null)
+                }
                 "clear" -> {
                     notificationManager.cancelAll()
                     result.success(null)
@@ -100,6 +108,27 @@ class MainActivity : FlutterActivity() {
             player.setOnCompletionListener { it.release() }
             player.setOnErrorListener { media, _, _ -> media.release(); true }
             player.start()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrateStaffAlert(type: String) {
+        if (type !in alertTypes) return
+        val pattern = when (type) {
+            "waiter_called", "bill_requested" -> longArrayOf(0, 220, 80, 220)
+            "product_unavailable", "kitchen_help" -> longArrayOf(0, 180, 70, 180, 70, 260)
+            else -> longArrayOf(0, 160, 80, 220)
+        }
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java).defaultVibrator
+        } else {
+            getSystemService(Vibrator::class.java)
+        }
+        if (!vibrator.hasVibrator()) return
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        } else {
+            vibrator.vibrate(pattern, -1)
         }
     }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'alert_preferences.dart';
 import 'api.dart';
 import 'staff_alerts_stub.dart'
     if (dart.library.js_interop) 'staff_alerts_web.dart'
@@ -60,8 +61,13 @@ class OrderAlerts {
     _subscription = api.watchAlerts().listen((alert) {
       if (_session == session && api.session == session) {
         _deliver(alert);
-        unawaited(_invoke('playSound', alert));
-        if (alert['type'] != 'order_ready') {
+        if (alertPreferences.soundEnabled) {
+          unawaited(_invoke('playSound', alert));
+        }
+        if (alertPreferences.vibrationEnabled) {
+          unawaited(_invoke('vibrate', alert));
+        }
+        if (alertPreferences.notificationsEnabled) {
           unawaited(_invoke('show', alert));
         }
       }

@@ -32,6 +32,36 @@ Future<void> enablePush(BuildContext context, Api api) async {
 
 Future<bool> enableStaffAlertSound() => platform.unlockStaffAlertSound();
 
+Future<bool> setPushSubscription(Api api, bool enabled) async {
+  final token = api.session;
+  if (token == null) return false;
+  try {
+    return enabled
+        ? await platform.subscribe(token)
+        : await platform.disableSubscription(token);
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<bool> setPushAlertPreferences(
+  Api api, {
+  required bool soundEnabled,
+  required bool vibrationEnabled,
+}) async {
+  final token = api.session;
+  if (token == null) return false;
+  try {
+    return await platform.setAlertPreferences(
+      token,
+      soundEnabled: soundEnabled,
+      vibrationEnabled: vibrationEnabled,
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<bool> refreshPushSubscription(String token) async {
   try {
     return await platform.refreshSubscription(token);

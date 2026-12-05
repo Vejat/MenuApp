@@ -5,7 +5,9 @@ const webpush = require('web-push');
 
 export async function configurePush(database) {
   await database.query(`CREATE TABLE IF NOT EXISTS push_config (id boolean PRIMARY KEY DEFAULT true, public_key text NOT NULL, private_key text NOT NULL, CHECK (id))`);
-  await database.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, subscription jsonb NOT NULL, audience text NOT NULL CHECK (audience IN ('staff','guest')), session_hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+  await database.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, subscription jsonb NOT NULL, audience text NOT NULL CHECK (audience IN ('staff','guest')), session_hash text NOT NULL, sound_enabled boolean NOT NULL DEFAULT true, vibration_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())`);
+  await database.query('ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS sound_enabled boolean NOT NULL DEFAULT true');
+  await database.query('ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS vibration_enabled boolean NOT NULL DEFAULT true');
   let { rows } = await database.query('SELECT public_key, private_key FROM push_config WHERE id = true');
   if (!rows.length) {
     const keys = webpush.generateVAPIDKeys();
@@ -18,7 +20,8 @@ export async function configurePush(database) {
 
 export async function sendPush(database, audience, payload, sessionHash = null, roles = null) {
   const { rows } = await database.query(
-    `SELECT endpoint, subscription FROM push_subscriptions
+    `SELECT endpoint, subscription, sound_enabled AS "soundEnabled",
+       vibration_enabled AS "vibrationEnabled" FROM push_subscriptions
      WHERE audience=$1 AND ($2::text IS NULL OR session_hash=$2)
        AND ($3::text[] IS NULL OR EXISTS (
          SELECT 1 FROM staff_sessions JOIN staff USING (username)
@@ -27,8 +30,13 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
        ))`,
     [audience, sessionHash, roles],
   );
-  await Promise.allSettled(rows.map(async ({ endpoint, subscription }) => {
-    try { await webpush.sendNotification(subscription, JSON.stringify(payload)); }
+  await Promise.allSettled(rows.map(async ({ endpoint, subscription, soundEnabled, vibrationEnabled }) => {
+    const notification = {
+      ...payload,
+      silent: !soundEnabled,
+      vibration: vibrationEnabled ? payload.vibration : [],
+    };
+    try { await webpush.sendNotification(subscription, JSON.stringify(notification)); }
     catch (error) {
       if ([404, 410].includes(error.statusCode)) {
         await database.query('DELETE FROM push_subscriptions WHERE endpoint=$1', [endpoint]);

@@ -6,7 +6,7 @@ import 'api.dart';
 import 'checkout.dart';
 import 'night_theme.dart';
 import 'products.dart';
-import 'push_notifications.dart';
+import 'settings.dart';
 
 const _steps = ['Recibido', 'En preparación', 'Listo', 'Entregado'];
 const _stepIcons = [
@@ -726,18 +726,6 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
       .asBroadcastStream(onCancel: (subscription) => subscription.cancel());
   final Set<int> busyOrders = {};
 
-  Future<void> enableSound() async {
-    final enabled = await enableStaffAlertSound();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          enabled ? 'Sonido de avisos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
-        ),
-      ),
-    );
-  }
-
   Future<void> markDelivered(Map<String, dynamic> order) async {
     final id = order['id'] as int;
     setState(() => busyOrders.add(id));
@@ -762,9 +750,13 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
       title: const Text('Servicio'),
       actions: [
         IconButton(
-          tooltip: 'Activar sonido de avisos',
-          onPressed: enableSound,
-          icon: const Icon(Icons.volume_up_outlined),
+          tooltip: 'Configuración de avisos',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => AlertSettingsPage(api: widget.api),
+            ),
+          ),
+          icon: const Icon(Icons.settings_outlined),
         ),
       ],
     ),
@@ -821,13 +813,13 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                 ),
               ),
             ),
-            const SectionHeading('Pedidos listos para llevar'),
+            SectionHeading('Pedidos listos para llevar · ${ready.length}'),
             if (ready.isEmpty)
               const Card(
                 child: ListTile(title: Text('No hay pedidos listos.')),
               ),
             for (final order in ready) _readyCard(order),
-            const SectionHeading('Llamadas de mesas'),
+            SectionHeading('Llamadas de mesas · ${calls.length}'),
             if (calls.isEmpty)
               const Card(
                 child: ListTile(title: Text('No hay llamadas pendientes.')),
@@ -841,7 +833,7 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                 role: 'waiter',
                 alertsOnly: true,
               ),
-            const SectionHeading('Solicitudes de cuenta'),
+            SectionHeading('Solicitudes de cuenta · ${bills.length}'),
             if (bills.isEmpty)
               const Card(
                 child: ListTile(title: Text('No hay cuentas solicitadas.')),

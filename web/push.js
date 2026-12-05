@@ -13,6 +13,14 @@ const staffAlertSoundFiles = {
   bill_reopened: 'alert_reopened.wav'
 };
 const staffAlertBuffers = {};
+const staffAlertVibrations = {
+  new_order: [180, 80, 180], order_ready_for_pickup: [120, 50, 220],
+  order_unready: [80, 60, 80, 60, 180], waiter_called: [100, 60, 100],
+  bill_requested: [220, 80, 220], payment_confirmed: [100, 50, 100, 50, 240],
+  kitchen_help: [160, 60, 160, 60, 260], product_unavailable: [280, 100, 280],
+  kitchen_help_acknowledged: [120, 60, 220],
+  product_stockout_acknowledged: [100, 50, 180], bill_reopened: [300, 80, 160]
+};
 window.menuAppUnlockStaffAlerts = async () => {
   try {
     staffAlertAudio ??= new AudioContext();
@@ -27,23 +35,19 @@ window.menuAppUnlockStaffAlerts = async () => {
   } catch (_) { return false; }
 };
 window.menuAppPlayStaffAlert = type => {
+  if (document.visibilityState === 'hidden') return;
   const sound = staffAlertBuffers[type];
   if (!sound || staffAlertAudio?.state !== 'running') return;
-  const vibrations = {
-    new_order: [180, 80, 180], order_ready_for_pickup: [120, 50, 220],
-    order_unready: [80, 60, 80, 60, 180], waiter_called: [100, 60, 100],
-    bill_requested: [220, 80, 220], payment_confirmed: [100, 50, 100, 50, 240],
-    kitchen_help: [160, 60, 160, 60, 260], product_unavailable: [280, 100, 280],
-    kitchen_help_acknowledged: [120, 60, 220],
-    product_stockout_acknowledged: [100, 50, 180], bill_reopened: [300, 80, 160]
-  }[type] || [160, 80, 160];
   try {
     const source = staffAlertAudio.createBufferSource();
     source.buffer = sound;
     source.connect(staffAlertAudio.destination);
     source.start();
-    navigator.vibrate?.(vibrations);
   } catch (_) { /* audio/vibration are optional browser capabilities */ }
+};
+window.menuAppVibrateStaffAlert = type => {
+  try { navigator.vibrate?.(staffAlertVibrations[type] || [160, 80, 160]); }
+  catch (_) { /* Vibration is an optional browser capability. */ }
 };
 window.menuAppEnablePush = async token => {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return false;
@@ -72,6 +76,26 @@ window.menuAppRefreshPush = async token => {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ subscription })
+  });
+  return response.ok;
+};
+window.menuAppDisablePush = async token => {
+  const registration = await navigator.serviceWorker?.getRegistration('/');
+  const subscription = await registration?.pushManager.getSubscription();
+  const response = await fetch('/push/unsubscribe', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: '{}'
+  });
+  if (!response.ok) return false;
+  if (subscription) await subscription.unsubscribe();
+  return true;
+};
+window.menuAppSetStaffAlertPreferences = async (token, soundEnabled, vibrationEnabled) => {
+  const response = await fetch('/push/preferences', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ soundEnabled, vibrationEnabled })
   });
   return response.ok;
 };

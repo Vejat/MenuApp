@@ -11,10 +11,12 @@ import 'discounts.dart';
 import 'night_theme.dart';
 import 'orders.dart';
 import 'kitchen.dart';
+import 'alert_preferences.dart';
 import 'order_alerts.dart';
 import 'payment_history.dart';
 import 'products.dart';
 import 'push_notifications.dart';
+import 'settings.dart';
 import 'users.dart';
 
 class RestaurantPage extends StatefulWidget {
@@ -32,6 +34,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
   final username = TextEditingController();
   final password = TextEditingController();
   List<Map<String, dynamic>> tables = [];
+  int pendingKitchenHelpCount = 0;
+  int pendingStockoutCount = 0;
   String? role;
   String loginProfile = 'waiter';
   String? error;
@@ -87,15 +91,14 @@ class _RestaurantPageState extends State<RestaurantPage> {
   }
 
   Future<void> refresh() async {
+    await alertPreferences.load();
     final result = await api.request('/staff/tables');
-    tables = _orderedTables(
-      (result['tables'] as List).cast<Map<String, dynamic>>(),
-    );
+    applyTableData(result);
     role = result['role'] as String;
     if (mounted) {
       startTableUpdates();
       orderAlerts.start(api);
-      bindExistingPushSubscription();
+      await bindExistingPushSubscription();
       unawaited(openNotification());
     }
   }
@@ -104,21 +107,37 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final session = api.session;
     if (!kIsWeb || session == null || pushBoundSession == session) return;
     pushBoundSession = session;
+    if (!alertPreferences.notificationsEnabled) {
+      final removed = await setPushSubscription(api, false);
+      if (!removed && mounted && api.session == session)
+        pushBoundSession = null;
+      return;
+    }
     final bound = await refreshPushSubscription(session);
-    if (!bound && mounted && api.session == session) pushBoundSession = null;
+    if (bound && mounted && api.session == session) {
+      await setPushAlertPreferences(
+        api,
+        soundEnabled: alertPreferences.soundEnabled,
+        vibrationEnabled: alertPreferences.vibrationEnabled,
+      );
+    } else if (!bound && mounted && api.session == session) {
+      pushBoundSession = null;
+      await alertPreferences.setNotifications(false);
+    }
   }
 
-  Future<void> activateAlertSound() async {
-    final enabled = await enableStaffAlertSound();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          enabled ? 'Sonido de avisos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
-        ),
-      ),
+  void applyTableData(Map<String, dynamic> data) {
+    tables = _orderedTables(
+      (data['tables'] as List).cast<Map<String, dynamic>>(),
     );
+    final counts = data['pendingAlerts'] as Map<String, dynamic>?;
+    pendingKitchenHelpCount = (counts?['kitchenHelp'] as num? ?? 0).toInt();
+    pendingStockoutCount = (counts?['stockouts'] as num? ?? 0).toInt();
   }
+
+  void openAlertSettings() => Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => AlertSettingsPage(api: api)));
 
   Future<void> openNotification() async {
     final session = api.session;
@@ -314,11 +333,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     }
     tablesSubscription = api.watchOrders('/staff/tables').listen((data) {
       if (mounted) {
-        setState(
-          () => tables = _orderedTables(
-            (data['tables'] as List).cast<Map<String, dynamic>>(),
-          ),
-        );
+        setState(() => applyTableData(data));
       }
     }, onError: (Object _) {});
   }
@@ -354,6 +369,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
     0,
     (sum, table) => sum + ((table['callCount'] as num?)?.toInt() ?? 0),
   );
+  int get serviceAlertCount => readyOrderCount + waiterCallCount + billCount;
+  int get kitchenAlertCount => pendingKitchenHelpCount + pendingStockoutCount;
 
   void stopTables() {
     unawaited(tablesSubscription?.cancel());
@@ -483,6 +500,30 @@ class _RestaurantPageState extends State<RestaurantPage> {
     ),
   );
 
+  Widget _alertEntry({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required int count,
+    required VoidCallback onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: count > 0 ? colors.primaryContainer : null,
+      child: ListTile(
+        leading: Badge(
+          isLabelVisible: count > 0,
+          label: Text('$count'),
+          child: _TileIcon(icon),
+        ),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -500,18 +541,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
       ),
       actions: [
         if (role != null) ...[
-          if (kIsWeb)
-            IconButton(
-              tooltip: 'Activar sonido de avisos',
-              onPressed: activateAlertSound,
-              icon: const Icon(Icons.volume_up_outlined),
-            ),
-          if (kIsWeb)
-            IconButton(
-              tooltip: 'Activar notificaciones en este dispositivo',
-              onPressed: () => enablePush(context, api),
-              icon: const Icon(Icons.notifications_active_outlined),
-            ),
+          IconButton(
+            tooltip: 'Configuración de avisos',
+            onPressed: openAlertSettings,
+            icon: const Icon(Icons.settings_outlined),
+          ),
           IconButton(
             tooltip: 'Actualizar',
             onPressed: busy ? null : () => run(refresh),
@@ -560,42 +594,37 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     subtitle: Text(
                       '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
                     ),
-                    trailing: readyOrderCount > 0
+                    trailing: readyOrderCount + waiterCallCount > 0
                         ? Badge(
-                            label: Text('$readyOrderCount listos'),
-                            child: const Icon(Icons.room_service_outlined),
+                            label: Text('${readyOrderCount + waiterCallCount}'),
+                            child: const Icon(
+                              Icons.notifications_active_outlined,
+                            ),
                           )
                         : const Icon(Icons.chevron_right),
                     onTap: busy ? null : startTables,
                   ),
                 ),
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(Icons.support_agent),
-                    title: const Text('Avisos de cocina'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => KitchenRequestsPage(api: api),
-                      ),
+                _alertEntry(
+                  icon: Icons.support_agent,
+                  title: 'Avisos de cocina',
+                  subtitle: 'Agotados y solicitudes que requieren atención',
+                  count: kitchenAlertCount,
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => KitchenRequestsPage(api: api),
                     ),
                   ),
                 ),
                 _accountsCard(),
-                Card(
-                  child: ListTile(
-                    leading: const _TileIcon(
-                      Icons.notifications_active_outlined,
-                    ),
-                    title: const Text('Servicio'),
-                    subtitle: const Text(
-                      'Pedidos listos, llamadas y solicitudes de cuenta',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => ServiceQueuePage(api: api),
-                      ),
+                _alertEntry(
+                  icon: Icons.notifications_active_outlined,
+                  title: 'Servicio',
+                  subtitle: 'Pedidos listos, llamadas y solicitudes de cuenta',
+                  count: serviceAlertCount,
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => ServiceQueuePage(api: api),
                     ),
                   ),
                 ),
@@ -626,18 +655,14 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
                 if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.support_agent),
-                      title: const Text('Avisos de cocina'),
-                      subtitle: const Text(
-                        'Ayuda solicitada por el equipo de cocina',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => KitchenRequestsPage(api: api),
-                        ),
+                  _alertEntry(
+                    icon: Icons.support_agent,
+                    title: 'Avisos de cocina',
+                    subtitle: 'Agotados y solicitudes que requieren atención',
+                    count: kitchenAlertCount,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => KitchenRequestsPage(api: api),
                       ),
                     ),
                   ),

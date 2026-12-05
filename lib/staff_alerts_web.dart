@@ -3,10 +3,13 @@ import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
 
+import 'alert_preferences.dart';
 import 'api.dart';
 
 @JS('menuAppPlayStaffAlert')
 external void _playStaffAlert(JSString type);
+@JS('menuAppVibrateStaffAlert')
+external void _vibrateStaffAlert(JSString type);
 
 StreamSubscription<Map<String, dynamic>>? _subscription;
 String? _session;
@@ -31,10 +34,19 @@ void startStaffAlerts(Api api, {void Function(Map<String, dynamic>)? onAlert}) {
     }
     _recent[key] = now;
     if (_recent.length > 100) _recent.remove(_recent.keys.first);
-    try {
-      _playStaffAlert(type.toJS);
-    } catch (error) {
-      debugPrint('Aviso web no disponible: $error');
+    if (alertPreferences.soundEnabled) {
+      try {
+        _playStaffAlert(type.toJS);
+      } catch (error) {
+        debugPrint('Sonido web no disponible: $error');
+      }
+    }
+    if (alertPreferences.vibrationEnabled) {
+      try {
+        _vibrateStaffAlert(type.toJS);
+      } catch (error) {
+        debugPrint('Vibración web no disponible: $error');
+      }
     }
   }, onError: (Object _) {});
 }

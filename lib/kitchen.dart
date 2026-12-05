@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'kitchen_display.dart';
 import 'night_theme.dart';
-import 'push_notifications.dart';
+import 'settings.dart';
 
 class KitchenPage extends StatefulWidget {
   const KitchenPage({super.key, required this.api});
@@ -33,7 +33,20 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Coordinación con cocina')),
+    appBar: AppBar(
+      title: const Text('Solicitudes de cocina'),
+      actions: [
+        IconButton(
+          tooltip: 'Configuración de avisos',
+          onPressed: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => AlertSettingsPage(api: widget.api),
+            ),
+          ),
+          icon: const Icon(Icons.settings_outlined),
+        ),
+      ],
+    ),
     body: StreamBuilder<Map<String, dynamic>>(
       stream: calls,
       builder: (context, callSnapshot) {
@@ -59,8 +72,8 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const SectionHeading(
-                  'Solicitudes de cocina',
+                SectionHeading(
+                  'Solicitudes de cocina · ${callRows.where((call) => call['attendedAt'] == null).length}',
                   description: 'Ayuda que cocina necesita del salón.',
                 ),
                 if (callRows.isEmpty)
@@ -70,8 +83,8 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
                     ),
                   ),
                 for (final call in callRows) _callCard(context, call),
-                const SectionHeading(
-                  'Productos agotados',
+                SectionHeading(
+                  'Productos agotados · ${stockoutRows.where((item) => item['acknowledgedAt'] == null).length}',
                   description: 'Informa a la mesa y ofrece una alternativa.',
                 ),
                 if (stockoutRows.isEmpty)
@@ -92,34 +105,90 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
     ),
   );
 
-  Widget _callCard(BuildContext context, Map<String, dynamic> call) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _helpReason(call['reason'] as String),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          if (call['table'] != null) Text('Mesa ${call['table']}'),
-          if (call['orderId'] != null) Text('Pedido #${call['orderId']}'),
-          if ((call['details'] as String? ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(call['details'] as String),
+  Widget _callCard(BuildContext context, Map<String, dynamic> call) {
+    final pending = call['attendedAt'] == null;
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      color: pending ? colors.primaryContainer : null,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _helpReason(call['reason'] as String),
+              style: Theme.of(context).textTheme.titleLarge,
             ),
-          const SizedBox(height: 10),
-          if (call['attendedAt'] != null)
-            const Text('Ya avisaste que vas a cocina.')
-          else
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
+            if (pending)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: StatusLabel(
+                    'REQUIERE ATENCIÓN',
+                    color: colors.primary,
+                  ),
+                ),
+              ),
+            if (call['table'] != null) Text('Mesa ${call['table']}'),
+            if (call['orderId'] != null) Text('Pedido #${call['orderId']}'),
+            if ((call['details'] as String? ?? '').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(call['details'] as String),
+              ),
+            const SizedBox(height: 10),
+            if (call['attendedAt'] != null)
+              const Text('Ya avisaste que vas a cocina.')
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.icon(
+                  onPressed: () async {
+                    try {
+                      await widget.api.request(
+                        '/staff/kitchen/help/${call['id']}/attend',
+                        body: {},
+                      );
+                    } catch (error) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(apiMessage(error))),
+                        );
+                      }
+                    }
+                  },
+                  icon: const Icon(Icons.directions_run),
+                  label: const Text('Voy a cocina'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stockoutCard(BuildContext context, Map<String, dynamic> item) {
+    final pending = item['acknowledgedAt'] == null;
+    return Card(
+      color: pending ? Theme.of(context).colorScheme.primaryContainer : null,
+      child: ListTile(
+        leading: Icon(
+          Icons.inventory_2_outlined,
+          color: Theme.of(context).colorScheme.warning,
+        ),
+        title: Text(item['name'] as String),
+        subtitle: Text(
+          '${item['category']} · Reportado por cocina${item['acknowledgedBy'] == null ? '' : ' · Informado por ${item['acknowledgedBy']}'}',
+        ),
+        trailing: item['acknowledgedAt'] != null
+            ? const Icon(Icons.check_circle_outline)
+            : IconButton(
+                tooltip: 'Marcar aviso como informado',
                 onPressed: () async {
                   try {
                     await widget.api.request(
-                      '/staff/kitchen/help/${call['id']}/attend',
+                      '/staff/kitchen/stockouts/${item['id']}/acknowledge',
                       body: {},
                     );
                   } catch (error) {
@@ -130,47 +199,12 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
                     }
                   }
                 },
-                icon: const Icon(Icons.directions_run),
-                label: const Text('Voy a cocina'),
+                icon: const Icon(Icons.check),
               ),
-            ),
-        ],
       ),
-    ),
-  );
+    );
+  }
 
-  Widget _stockoutCard(BuildContext context, Map<String, dynamic> item) => Card(
-    child: ListTile(
-      leading: Icon(
-        Icons.inventory_2_outlined,
-        color: Theme.of(context).colorScheme.warning,
-      ),
-      title: Text(item['name'] as String),
-      subtitle: Text(
-        '${item['category']} · Reportado por cocina${item['acknowledgedBy'] == null ? '' : ' · Informado por ${item['acknowledgedBy']}'}',
-      ),
-      trailing: item['acknowledgedAt'] != null
-          ? const Icon(Icons.check_circle_outline)
-          : IconButton(
-              tooltip: 'Marcar aviso como informado',
-              onPressed: () async {
-                try {
-                  await widget.api.request(
-                    '/staff/kitchen/stockouts/${item['id']}/acknowledge',
-                    body: {},
-                  );
-                } catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(apiMessage(error))));
-                  }
-                }
-              },
-              icon: const Icon(Icons.check),
-            ),
-    ),
-  );
   String _helpReason(String reason) => switch (reason) {
     'ingredient' => 'Falta un ingrediente',
     'clarification' => 'Aclarar un pedido',
@@ -233,18 +267,6 @@ class _KitchenPageState extends State<KitchenPage> {
     clock?.cancel();
     unawaited(setKitchenDisplayAwake(false));
     super.dispose();
-  }
-
-  Future<void> enableSound() async {
-    final enabled = await enableStaffAlertSound();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          enabled ? 'Sonido de pedidos activado en este dispositivo.' : 'No se pudo activar el sonido. Revisa los permisos del navegador.',
-        ),
-      ),
-    );
   }
 
   Future<void> advance(Map<String, dynamic> order) async {
@@ -493,16 +515,6 @@ class _KitchenPageState extends State<KitchenPage> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Activar sonido de pedidos',
-            onPressed: enableSound,
-            icon: const Icon(Icons.volume_up_outlined),
-          ),
-          IconButton(
-            tooltip: 'Activar avisos de pedidos',
-            onPressed: () => enablePush(context, widget.api),
-            icon: const Icon(Icons.notifications_active_outlined),
-          ),
-          IconButton(
             tooltip: 'Disponibilidad de productos',
             onPressed: loadingProducts ? null : showAvailability,
             icon: loadingProducts
@@ -516,6 +528,15 @@ class _KitchenPageState extends State<KitchenPage> {
             tooltip: 'Llamar al personal',
             onPressed: sendingHelp ? null : () => callStaff(),
             icon: const Icon(Icons.support_agent, size: 28),
+          ),
+          IconButton(
+            tooltip: 'Configuración de avisos',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => AlertSettingsPage(api: widget.api),
+              ),
+            ),
+            icon: const Icon(Icons.settings_outlined),
           ),
           const SizedBox(width: 12),
         ],

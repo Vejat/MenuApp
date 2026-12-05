@@ -6,6 +6,14 @@ external JSPromise<JSBoolean> _menuAppEnablePush(JSString token);
 external JSPromise<JSBoolean> _menuAppUnlockStaffAlerts();
 @JS('menuAppRefreshPush')
 external JSPromise<JSBoolean> _menuAppRefreshPush(JSString token);
+@JS('menuAppDisablePush')
+external JSPromise<JSBoolean> _menuAppDisablePush(JSString token);
+@JS('menuAppSetStaffAlertPreferences')
+external JSPromise<JSBoolean> _menuAppSetStaffAlertPreferences(
+  JSString token,
+  JSBoolean soundEnabled,
+  JSBoolean vibrationEnabled,
+);
 
 Future<bool> subscribe(String token) async {
   await _menuAppUnlockStaffAlerts().toDart;
@@ -17,3 +25,16 @@ Future<bool> unlockStaffAlertSound() async =>
 
 Future<bool> refreshSubscription(String token) async =>
     (await _menuAppRefreshPush(token.toJS).toDart).toDart;
+
+Future<bool> disableSubscription(String token) async =>
+    (await _menuAppDisablePush(token.toJS).toDart).toDart;
+
+Future<bool> setAlertPreferences(
+  String token, {
+  required bool soundEnabled,
+  required bool vibrationEnabled,
+}) async => (await _menuAppSetStaffAlertPreferences(
+  token.toJS,
+  soundEnabled.toJS,
+  vibrationEnabled.toJS,
+).toDart).toDart;

@@ -183,6 +183,33 @@ async function route(request, response) {
     await database.query('INSERT INTO push_subscriptions (endpoint, subscription, audience, session_hash) VALUES ($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET subscription=$2,audience=$3,session_hash=$4', [subscription.endpoint, subscription, audience, sessionHash]);
     return { ok: true };
   }
+  if (method === 'POST' && path === '/push/unsubscribe') {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role)) {
+      throw new ApiError(403, 'Solo el personal puede cambiar estos avisos.');
+    }
+    await database.query(
+      'DELETE FROM push_subscriptions WHERE session_hash=$1 AND audience=$2',
+      [digest(bearer(request)), 'staff'],
+    );
+    return { ok: true };
+  }
+  if (method === 'POST' && path === '/push/preferences') {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role)) {
+      throw new ApiError(403, 'Solo el personal puede cambiar estos avisos.');
+    }
+    const { soundEnabled, vibrationEnabled } = await readBody(request);
+    if (typeof soundEnabled !== 'boolean' || typeof vibrationEnabled !== 'boolean') {
+      throw new ApiError(400, 'Revisa las opciones de sonido y vibración.');
+    }
+    await database.query(
+      `UPDATE push_subscriptions SET sound_enabled=$2, vibration_enabled=$3
+       WHERE session_hash=$1 AND audience='staff'`,
+      [digest(bearer(request)), soundEnabled, vibrationEnabled],
+    );
+    return { ok: true };
+  }
   if (path === '/admin/users' || /^\/admin\/users\/[a-z0-9_.-]{3,64}\/(reset|disable)$/.test(path)) {
     const { role } = await staffAccount(request);
     if (role !== 'admin') throw new ApiError(403, 'Solo administración puede gestionar usuarios.');
@@ -690,9 +717,22 @@ async function route(request, response) {
        ) call_stats ON true
        ORDER BY dining_tables.id`,
     );
-    return { role, tables: rows.map(({ qr_token, table_token, ...table }) => ({
-      ...table, qrUrl: qr_token ? qrUrl(qr_token) : null, tableQrUrl: qrUrl(table_token, 'mesa'),
-    })) };
+    const { rows: pending } = await database.query(
+      `SELECT
+         (SELECT COUNT(*) FROM kitchen_calls
+          WHERE resolved_at IS NULL AND attended_at IS NULL)::integer AS "kitchenHelp",
+         (SELECT COUNT(*) FROM kitchen_stockouts
+          WHERE resolved_at IS NULL AND acknowledged_at IS NULL)::integer AS stockouts`,
+    );
+    return {
+      role,
+      pendingAlerts: pending[0],
+      tables: rows.map(({ qr_token, table_token, ...table }) => ({
+        ...table,
+        qrUrl: qr_token ? qrUrl(qr_token) : null,
+        tableQrUrl: qrUrl(table_token, 'mesa'),
+      })),
+    };
   }
   const visitAction = /^\/staff\/tables\/([1-9][0-9]{0,8})\/(open|close)$/.exec(path);
   if (method === 'POST' && visitAction) {

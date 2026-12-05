@@ -1,0 +1,46 @@
+[2026-12-05T03:36:11.565Z] ----------------------------------------------------------------------
+[2026-12-05T03:36:11.586Z] Command:       C:\Program Files\nodejs\node.exe C:\Users\Mi Equipo\AppData\Roaming\npm\node_modules\firebase-tools\lib\bin\firebase.js apps:sdkconfig ANDROID 1:623349681575:android:7a3b895ab79a2d494a7a82 --project menuapp-f4d2a
+[2026-12-05T03:36:11.587Z] CLI Version:   15.36.0
+[2026-12-05T03:36:11.588Z] Platform:      win32
+[2026-12-05T03:36:11.588Z] Node Version:  v24.20.0
+[2026-12-05T03:36:11.588Z] Detected Agent: codex_cli
+[2026-12-05T03:36:11.591Z] Time:          Sat Dec 05 2026 00:36:11 GMT-0300 (hora de verano de Chile)
+[2026-12-05T03:36:11.592Z] ----------------------------------------------------------------------
+
+[2026-12-05T03:36:12.237Z] Object "" in "firebase.json" has unknown property: {"additionalProperty":"flutter"}
+[2026-12-05T03:36:12.249Z] > command requires scopes: ["email","openid","https://www.googleapis.com/auth/cloudplatformprojects.readonly","https://www.googleapis.com/auth/firebase","https://www.googleapis.com/auth/cloud-platform"]
+[2026-12-05T03:36:12.250Z] > authorizing via signed-in user (vejat.1@gmail.com)
+[2026-12-05T03:36:12.314Z] Checked if tokens are valid: true, expires at: 1796445187037
+[2026-12-05T03:36:12.314Z] Checked if tokens are valid: true, expires at: 1796445187037
+[2026-12-05T03:36:12.322Z] >>> [apiv2][query] GET https://firebase.googleapis.com/v1beta1/projects/-/androidApps/1:623349681575:android:7a3b895ab79a2d494a7a82/config [none]
+[2026-12-05T03:36:13.887Z] <<< [apiv2][status] GET https://firebase.googleapis.com/v1beta1/projects/-/androidApps/1:623349681575:android:7a3b895ab79a2d494a7a82/config 200
+[2026-12-05T03:36:13.888Z] <<< [apiv2][body] GET https://firebase.googleapis.com/v1beta1/projects/-/androidApps/1:623349681575:android:7a3b895ab79a2d494a7a82/config {"configFilename":"google-services.json","configFileContents":"ewogICJwcm9qZWN0X2luZm8iOiB7CiAgICAicHJvamVjdF9udW1iZXIiOiAiNjIzMzQ5NjgxNTc1IiwKICAgICJwcm9qZWN0X2lkIjogIm1lbnVhcHAtZjRkMmEiLAogICAgInN0b3JhZ2VfYnVja2V0IjogIm1lbnVhcHAtZjRkMmEuZmlyZWJhc2VzdG9yYWdlLmFwcCIKICB9LAogICJjbGllbnQiOiBbCiAgICB7CiAgICAgICJjbGllbnRfaW5mbyI6IHsKICAgICAgICAibW9iaWxlc2RrX2FwcF9pZCI6ICIxOjYyMzM0OTY4MTU3NTphbmRyb2lkOjdhM2I4OTVhYjc5YTJkNDk0YTdhODIiLAogICAgICAgICJhbmRyb2lkX2NsaWVudF9pbmZvIjogewogICAgICAgICAgInBhY2thZ2VfbmFtZSI6ICJjb20uZXhhbXBsZS5tZW51X2FwcCIKICAgICAgICB9CiAgICAgIH0sCiAgICAgICJvYXV0aF9jbGllbnQiOiBbXSwKICAgICAgImFwaV9rZXkiOiBbCiAgICAgICAgewogICAgICAgICAgImN1cnJlbnRfa2V5IjogIkFJemFTeURRZTdLYmZvWWJhLWxKTEZUYkxOakdBa3dXMy1QU0k0MCIKICAgICAgICB9CiAgICAgIF0sCiAgICAgICJzZXJ2aWNlcyI6IHsKICAgICAgICAiYXBwaW52aXRlX3NlcnZpY2UiOiB7CiAgICAgICAgICAib3RoZXJfcGxhdGZvcm1fb2F1dGhfY2xpZW50IjogW10KICAgICAgICB9CiAgICAgIH0KICAgIH0KICBdLAogICJjb25maWd1cmF0aW9uX3ZlcnNpb24iOiAiMSIKfQ=="}
+{
+  "project_info": {
+    "project_number": "623349681575",
+    "project_id": "menuapp-f4d2a",
+    "storage_bucket": "menuapp-f4d2a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:623349681575:android:7a3b895ab79a2d494a7a82",
+        "android_client_info": {
+          "package_name": "com.example.menu_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDQe7KbfoYba-lJLFTbLNjGAkwW3-PSI40"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

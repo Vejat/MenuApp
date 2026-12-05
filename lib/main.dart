@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import 'restaurant.dart';
 import 'api.dart';
@@ -12,8 +13,17 @@ import 'night_theme.dart';
 import 'orders.dart';
 import 'products.dart';
 import 'push_notifications.dart';
+import 'firebase_options.dart';
 
-void main() => runApp(const MenuApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  }
+  runApp(const MenuApp());
+}
 
 class MenuApp extends StatelessWidget {
   const MenuApp({super.key});

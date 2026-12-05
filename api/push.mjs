@@ -1,11 +1,14 @@
 import { createRequire } from 'node:module';
+import { configureFcm, sendFcm } from './fcm.mjs';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push');
 
 export async function configurePush(database) {
+  configureFcm();
   await database.query(`CREATE TABLE IF NOT EXISTS push_config (id boolean PRIMARY KEY DEFAULT true, public_key text NOT NULL, private_key text NOT NULL, CHECK (id))`);
   await database.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, subscription jsonb NOT NULL, audience text NOT NULL CHECK (audience IN ('staff','guest')), session_hash text NOT NULL, sound_enabled boolean NOT NULL DEFAULT true, vibration_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())`);
+  await database.query(`CREATE TABLE IF NOT EXISTS push_mobile_tokens (token text PRIMARY KEY, session_hash text NOT NULL, sound_enabled boolean NOT NULL DEFAULT true, vibration_enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now())`);
   await database.query('ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS sound_enabled boolean NOT NULL DEFAULT true');
   await database.query('ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS vibration_enabled boolean NOT NULL DEFAULT true');
   let { rows } = await database.query('SELECT public_key, private_key FROM push_config WHERE id = true');
@@ -45,4 +48,18 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
       }
     }
   }));
+  if (audience === 'staff') {
+    const mobile = await database.query(
+      `SELECT push_mobile_tokens.token,
+        push_mobile_tokens.sound_enabled AS "soundEnabled",
+        push_mobile_tokens.vibration_enabled AS "vibrationEnabled"
+       FROM push_mobile_tokens JOIN staff_sessions
+         ON staff_sessions.token_hash=push_mobile_tokens.session_hash
+       JOIN staff USING (username)
+       WHERE staff.enabled AND staff_sessions.expires_at>now()
+         AND ($1::text[] IS NULL OR staff.role=ANY($1::text[]))`,
+      [roles],
+    );
+    await sendFcm(database, mobile.rows, payload);
+  }
 }

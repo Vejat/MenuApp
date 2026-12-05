@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS kitchen_stockouts (
 );
 CREATE INDEX IF NOT EXISTS kitchen_stockouts_open
   ON kitchen_stockouts (reported_at, id) WHERE resolved_at IS NULL;
+CREATE INDEX IF NOT EXISTS kitchen_stockouts_reported_at ON kitchen_stockouts (reported_at DESC);
 CREATE TABLE IF NOT EXISTS orders (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   visit_id uuid NOT NULL REFERENCES visits,
@@ -72,6 +73,7 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by text REFERENCES staff;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS started_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+CREATE INDEX IF NOT EXISTS orders_created_at ON orders (created_at DESC);
 UPDATE orders SET started_at = created_at
   WHERE status IN ('preparing', 'ready', 'delivered') AND started_at IS NULL;
 UPDATE orders SET ready_at = created_at
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS waiter_calls (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS waiter_calls_one_pending
   ON waiter_calls (visit_id) WHERE attended_at IS NULL;
+CREATE INDEX IF NOT EXISTS waiter_calls_requested_at ON waiter_calls (requested_at DESC);
 CREATE TABLE IF NOT EXISTS kitchen_calls (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   reason text NOT NULL CHECK (reason IN ('ingredient', 'clarification', 'dish_issue', 'other')),

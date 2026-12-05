@@ -27,13 +27,11 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
         );
         return;
       }
-      if (kIsWeb) {
-        await setPushAlertPreferences(
-          widget.api,
-          soundEnabled: enabled,
-          vibrationEnabled: alertPreferences.vibrationEnabled,
-        );
-      }
+      await setPushAlertPreferences(
+        widget.api,
+        soundEnabled: enabled,
+        vibrationEnabled: alertPreferences.vibrationEnabled,
+      );
       await alertPreferences.setSound(enabled);
     } finally {
       if (mounted) setState(() => busy = false);
@@ -49,6 +47,11 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
         _message('No se pudo activar el audio en este navegador.');
         return;
       }
+      await setPushAlertPreferences(
+        widget.api,
+        soundEnabled: true,
+        vibrationEnabled: alertPreferences.vibrationEnabled,
+      );
       await alertPreferences.setSound(true);
       _message('Sonido activado. Los pedidos y avisos ya pueden sonar.');
     } catch (_) {
@@ -62,23 +65,21 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      if (kIsWeb) {
-        final ok = await setPushSubscription(widget.api, enabled);
-        if (!ok) {
-          _message(
-            enabled
-                ? 'No se pudieron activar las notificaciones. Revisa el permiso del navegador.'
-                : 'No se pudo actualizar la suscripción de notificaciones.',
-          );
-          return;
-        }
-        if (enabled) {
-          await setPushAlertPreferences(
-            widget.api,
-            soundEnabled: alertPreferences.soundEnabled,
-            vibrationEnabled: alertPreferences.vibrationEnabled,
-          );
-        }
+      final ok = await setPushSubscription(widget.api, enabled);
+      if (!ok) {
+        _message(
+          enabled
+              ? 'No se pudieron activar las notificaciones. Revisa el permiso del dispositivo.'
+              : 'No se pudo actualizar la suscripción de notificaciones.',
+        );
+        return;
+      }
+      if (enabled) {
+        await setPushAlertPreferences(
+          widget.api,
+          soundEnabled: alertPreferences.soundEnabled,
+          vibrationEnabled: alertPreferences.vibrationEnabled,
+        );
       }
       await alertPreferences.setNotifications(enabled);
       _message(
@@ -95,13 +96,11 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      if (kIsWeb) {
-        await setPushAlertPreferences(
-          widget.api,
-          soundEnabled: alertPreferences.soundEnabled,
-          vibrationEnabled: enabled,
-        );
-      }
+      await setPushAlertPreferences(
+        widget.api,
+        soundEnabled: alertPreferences.soundEnabled,
+        vibrationEnabled: enabled,
+      );
       await alertPreferences.setVibration(enabled);
     } finally {
       if (mounted) setState(() => busy = false);

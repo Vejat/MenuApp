@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -49,6 +50,9 @@ class MainActivity : FlutterActivity() {
                     if (Build.VERSION.SDK_INT >= 26) {
                         alertTypes.forEach { type ->
                             createChannel("${type}_v3", alertTitle(type))
+                        }
+                        for (sound in 0..1) for (vibration in 0..1) {
+                            createPushChannel(sound == 1, vibration == 1)
                         }
                     }
                     val preferences = getPreferences(MODE_PRIVATE)
@@ -97,6 +101,36 @@ class MainActivity : FlutterActivity() {
         val channel = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH)
         channel.setSound(null, null)
         channel.enableVibration(false)
+        notificationManager.createNotificationChannel(channel)
+    }
+
+    private fun createPushChannel(soundEnabled: Boolean, vibrationEnabled: Boolean) {
+        val id = "menuapp_v4_${if (soundEnabled) 1 else 0}_${if (vibrationEnabled) 1 else 0}"
+        val channelName = when {
+            soundEnabled && vibrationEnabled -> "Avisos con sonido y vibración"
+            soundEnabled -> "Avisos con sonido"
+            vibrationEnabled -> "Avisos con vibración"
+            else -> "Avisos silenciosos"
+        }
+        val channel = NotificationChannel(id, channelName, NotificationManager.IMPORTANCE_HIGH)
+        if (soundEnabled) {
+            val soundName = "new_order"
+            val soundId = resources.getIdentifier(soundName, "raw", packageName)
+            if (soundId != 0) {
+                channel.setSound(
+                    Uri.parse("android.resource://$packageName/raw/$soundName"),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .build(),
+                )
+            }
+        } else {
+            channel.setSound(null, null)
+        }
+        channel.enableVibration(vibrationEnabled)
+        if (vibrationEnabled) {
+            channel.vibrationPattern = longArrayOf(0, 160, 80, 220)
+        }
         notificationManager.createNotificationChannel(channel)
     }
 

@@ -114,6 +114,8 @@ function notifyStaff(type, { id, table, body }) {
     title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
     body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
     type,
+    id,
+    table,
     icon: `/icons/alerts/${icons[type] ?? 'notice'}.svg`,
     vibration: vibrations[type] ?? [180, 100, 180],
     url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
@@ -183,6 +185,26 @@ async function route(request, response) {
     await database.query('INSERT INTO push_subscriptions (endpoint, subscription, audience, session_hash) VALUES ($1,$2,$3,$4) ON CONFLICT (endpoint) DO UPDATE SET subscription=$2,audience=$3,session_hash=$4', [subscription.endpoint, subscription, audience, sessionHash]);
     return { ok: true };
   }
+  if (method === 'POST' && path === '/push/mobile/subscribe') {
+    const { role } = await staffAccount(request);
+    const { token: deviceToken } = await readBody(request);
+    if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role) ||
+        typeof deviceToken !== 'string' || deviceToken.length < 32 || deviceToken.length > 4096) {
+      throw new ApiError(400, 'No se pudo registrar este dispositivo para avisos.');
+    }
+    const sessionHash = digest(bearer(request));
+    await database.query(
+      `INSERT INTO push_mobile_tokens (token, session_hash)
+       VALUES ($1,$2) ON CONFLICT (token) DO UPDATE SET session_hash=$2, created_at=now()`,
+      [deviceToken, sessionHash],
+    );
+    return { ok: true };
+  }
+  if (method === 'POST' && path === '/push/mobile/unsubscribe') {
+    await staffAccount(request);
+    await database.query('DELETE FROM push_mobile_tokens WHERE session_hash=$1', [digest(bearer(request))]);
+    return { ok: true };
+  }
   if (method === 'POST' && path === '/push/unsubscribe') {
     const { role } = await staffAccount(request);
     if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role)) {
@@ -192,6 +214,7 @@ async function route(request, response) {
       'DELETE FROM push_subscriptions WHERE session_hash=$1 AND audience=$2',
       [digest(bearer(request)), 'staff'],
     );
+    await database.query('DELETE FROM push_mobile_tokens WHERE session_hash=$1', [digest(bearer(request))]);
     return { ok: true };
   }
   if (method === 'POST' && path === '/push/preferences') {
@@ -206,6 +229,10 @@ async function route(request, response) {
     await database.query(
       `UPDATE push_subscriptions SET sound_enabled=$2, vibration_enabled=$3
        WHERE session_hash=$1 AND audience='staff'`,
+      [digest(bearer(request)), soundEnabled, vibrationEnabled],
+    );
+    await database.query(
+      'UPDATE push_mobile_tokens SET sound_enabled=$2, vibration_enabled=$3 WHERE session_hash=$1',
       [digest(bearer(request)), soundEnabled, vibrationEnabled],
     );
     return { ok: true };
@@ -388,6 +415,119 @@ async function route(request, response) {
        ORDER BY paid_at DESC, visits.id DESC LIMIT $2`, [before, pageSize + 1],
     );
     return { payments: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : null };
+  }
+  if (method === 'GET' && path === '/staff/cashier/analytics') {
+    const { role } = await staffAccount(request);
+    if (!['admin', 'cashier'].includes(role)) throw new ApiError(403, 'Solo caja o administración puede ver estadísticas.');
+    const period = url.searchParams.get('period') ?? 'month';
+    if (!['today', 'week', 'month', '30d'].includes(period)) throw new ApiError(400, 'Periodo de estadísticas inválido.');
+    const bounds = `WITH local_clock AS (
+      SELECT now() AS current_time,
+        date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
+        date_trunc('week', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS week_start,
+        date_trunc('month', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS month_start
+    ), selected AS (
+      SELECT CASE $1 WHEN 'today' THEN today_start WHEN 'week' THEN week_start
+        WHEN 'month' THEN month_start ELSE current_time - interval '30 days' END AS start_at,
+        current_time AS end_at FROM local_clock
+    )`;
+    const [summaryResult, trendResult, tablesResult, kitchenResult, serviceResult, stockoutsResult, productsResult, usageResult, methodsResult] = await Promise.all([
+      database.query(`WITH local_clock AS (
+        SELECT now() AS current_time,
+          date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS today_start,
+          date_trunc('week', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS week_start,
+          date_trunc('month', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago' AS month_start
+        ) SELECT
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= today_start), 0)::float8 AS "todayTotal",
+          COUNT(*) FILTER (WHERE paid_at >= today_start)::integer AS "todayCount",
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= week_start), 0)::float8 AS "weekTotal",
+          COUNT(*) FILTER (WHERE paid_at >= week_start)::integer AS "weekCount",
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= month_start), 0)::float8 AS "monthTotal",
+          COUNT(*) FILTER (WHERE paid_at >= month_start)::integer AS "monthCount",
+          COALESCE(AVG(bill_total) FILTER (WHERE paid_at >= month_start), 0)::float8 AS "monthAverage",
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= week_start - interval '7 days'
+            AND paid_at < LEAST(week_start, week_start - interval '7 days' + (current_time - week_start))), 0)::float8 AS "previousWeekTotal",
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= month_start - interval '1 month'
+            AND paid_at < LEAST(month_start, month_start - interval '1 month' + (current_time - month_start))), 0)::float8 AS "previousMonthTotal"
+        FROM visits CROSS JOIN local_clock WHERE paid_at IS NOT NULL`),
+      database.query(`WITH days AS (
+        SELECT day::date AS day FROM generate_series(
+          (now() AT TIME ZONE 'America/Santiago')::date - 29,
+          (now() AT TIME ZONE 'America/Santiago')::date, interval '1 day'
+        ) AS generated(day)
+      ) SELECT days.day::text AS day, COALESCE(SUM(visits.bill_total), 0)::float8 AS total,
+        COUNT(visits.id)::integer AS count
+        FROM days LEFT JOIN visits ON visits.paid_at IS NOT NULL
+          AND (visits.paid_at AT TIME ZONE 'America/Santiago')::date = days.day
+        GROUP BY days.day ORDER BY days.day`),
+      database.query(`${bounds}
+        SELECT dining_tables.label, COALESCE(SUM(visits.bill_total), 0)::float8 AS total,
+          COUNT(visits.id)::integer AS visits,
+          COALESCE(AVG(visits.bill_total), 0)::float8 AS average
+        FROM dining_tables CROSS JOIN selected
+        LEFT JOIN visits ON visits.table_id = dining_tables.id
+          AND visits.paid_at >= selected.start_at AND visits.paid_at < selected.end_at
+        GROUP BY dining_tables.id, dining_tables.label
+        HAVING COUNT(visits.id) > 0
+        ORDER BY total DESC, visits DESC, dining_tables.label` , [period]),
+      database.query(`${bounds}
+        SELECT COUNT(*) FILTER (WHERE orders.ready_at IS NOT NULL)::integer AS completed,
+          COUNT(*) FILTER (WHERE orders.ready_at IS NULL)::integer AS pending,
+          COALESCE(AVG(EXTRACT(EPOCH FROM (orders.ready_at - orders.created_at)))
+            FILTER (WHERE orders.ready_at IS NOT NULL), 0)::float8 AS "avgTotalSeconds",
+          COALESCE(AVG(EXTRACT(EPOCH FROM (orders.ready_at - orders.started_at)))
+            FILTER (WHERE orders.ready_at IS NOT NULL AND orders.started_at IS NOT NULL), 0)::float8 AS "avgCookingSeconds",
+          COALESCE(AVG(EXTRACT(EPOCH FROM (orders.delivered_at - orders.ready_at)))
+            FILTER (WHERE orders.delivered_at IS NOT NULL), 0)::float8 AS "avgPickupSeconds"
+        FROM orders CROSS JOIN selected
+        WHERE orders.created_at >= selected.start_at AND orders.created_at < selected.end_at`, [period]),
+      database.query(`${bounds}
+        SELECT COUNT(*) FILTER (WHERE attended_at IS NOT NULL)::integer AS attended,
+          COUNT(*) FILTER (WHERE attended_at IS NULL)::integer AS pending,
+          COALESCE(AVG(EXTRACT(EPOCH FROM (attended_at - requested_at)))
+            FILTER (WHERE attended_at IS NOT NULL), 0)::float8 AS "avgResponseSeconds"
+        FROM waiter_calls CROSS JOIN selected
+        WHERE requested_at >= selected.start_at AND requested_at < selected.end_at`, [period]),
+      database.query(`${bounds}
+        SELECT COUNT(*)::integer AS reported,
+          COUNT(*) FILTER (WHERE resolved_at IS NULL)::integer AS pending,
+          COALESCE(AVG(EXTRACT(EPOCH FROM (resolved_at - reported_at)))
+            FILTER (WHERE resolved_at IS NOT NULL), 0)::float8 AS "avgResolveSeconds"
+        FROM kitchen_stockouts CROSS JOIN selected
+        WHERE reported_at >= selected.start_at AND reported_at < selected.end_at`, [period]),
+      database.query(`${bounds}
+        SELECT line->>'name' AS name,
+          SUM((line->>'quantity')::integer)::integer AS quantity,
+          SUM((line->>'quantity')::integer * (line->>'price')::numeric)::float8 AS revenue
+        FROM orders CROSS JOIN selected
+        CROSS JOIN LATERAL jsonb_array_elements(orders.lines) AS item(line)
+        WHERE orders.created_at >= selected.start_at AND orders.created_at < selected.end_at
+        GROUP BY line->>'name' ORDER BY quantity DESC, revenue DESC LIMIT 10`, [period]),
+      database.query(`${bounds}
+        SELECT COUNT(*) FILTER (WHERE guest_session_hash IS NOT NULL)::integer AS "guestOrders",
+          COUNT(*) FILTER (WHERE created_by IS NOT NULL)::integer AS "staffOrders",
+          COUNT(*)::integer AS "totalOrders"
+        FROM orders CROSS JOIN selected
+        WHERE orders.created_at >= selected.start_at AND orders.created_at < selected.end_at`, [period]),
+      database.query(`${bounds}
+        SELECT bill_method AS method, COUNT(*)::integer AS count,
+          COALESCE(SUM(bill_total), 0)::float8 AS total
+        FROM visits CROSS JOIN selected
+        WHERE paid_at >= selected.start_at AND paid_at < selected.end_at
+        GROUP BY bill_method ORDER BY total DESC`, [period]),
+    ]);
+    return {
+      summary: summaryResult.rows[0],
+      trend: trendResult.rows,
+      tables: tablesResult.rows,
+      kitchen: kitchenResult.rows[0],
+      stockouts: stockoutsResult.rows[0],
+      service: serviceResult.rows[0],
+      products: productsResult.rows,
+      usage: usageResult.rows[0],
+      methods: methodsResult.rows,
+      period,
+    };
   }
   const paymentRoute = /^\/staff\/visits\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/payment$/i.exec(path);
   if (method === 'GET' && paymentRoute) {

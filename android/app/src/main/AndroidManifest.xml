@@ -7,6 +7,9 @@
         android:label="MenuApp"
         android:name="${applicationName}"
         android:icon="@drawable/ic_menuapp_mark">
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="menuapp_v4_1_1" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -28,6 +31,10 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="FLUTTER_NOTIFICATION_CLICK" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

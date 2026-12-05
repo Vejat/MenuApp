@@ -43,6 +43,12 @@ Para seguir el despliegue y ver qué requiere tu intervención, abre [PILOTO.md]
 
 El [Dockerfile](Dockerfile) compila Flutter Web y sirve la carta y la API en la misma dirección. [render.yaml](render.yaml) define un servicio Render y un PostgreSQL privado, ambos de pago. La API comprueba la base en `/healthz` y limita los intentos de ingreso. Mantener una instancia de la API mientras las notificaciones en tiempo real sean internas a ese proceso.
 
+### Notificaciones Android en segundo plano
+
+El proyecto Firebase de la app es `menuapp-f4d2a` y la app Android registrada es `com.example.menu_app`. La configuración cliente está en `android/app/google-services.json` y `lib/firebase_options.dart`; estos archivos contienen identificadores públicos de Firebase, no credenciales privadas.
+
+Para que el servidor envíe avisos FCM, configura `FIREBASE_SERVICE_ACCOUNT_JSON` en las variables privadas del servicio API en Render con el JSON de una cuenta de servicio del proyecto Firebase. No guardes esa clave en Git ni la pegues en el chat. Después de actualizar Render, recompila e instala la app Android. Al iniciar sesión y activar avisos, el teléfono registra su token vinculado al perfil; los mismos eventos de cocina y servicio que ya publica la web se envían a esos dispositivos.
+
 1. Conectar el repositorio privado a Render y revisar los cargos antes de aplicar el Blueprint. La migración crea el esquema y la cuenta `admin` con la contraseña inicial generada en Render. La cuenta compartida `staff` solo se crea cuando se configura `STAFF_PASSWORD`.
 2. Crear una cuenta por persona con `node accounts.mjs create nombre staff` en el servicio. El comando muestra una contraseña inicial. `node accounts.mjs reset nombre` genera otra contraseña y reactiva la cuenta. `node accounts.mjs disable nombre` quita el acceso e invalida las sesiones. Compartir cada contraseña directamente con su titular.
 3. Con la URL HTTPS publicada, compilar Android con `flutter build apk --debug --dart-define=API_URL=https://<host-del-piloto>`. Instalar ese APK de prueba en el teléfono del personal. La web usa la misma URL que la API y el servidor genera los QR con la dirección pública.

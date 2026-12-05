@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'api.dart';
+import 'cashier_analytics.dart';
 import 'discounts.dart';
 import 'night_theme.dart';
 import 'orders.dart';
@@ -98,6 +99,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     if (mounted) {
       startTableUpdates();
       orderAlerts.start(api);
+      await orderAlerts.prepareNativeNotifications();
       await bindExistingPushSubscription();
       unawaited(openNotification());
     }
@@ -105,7 +107,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
   Future<void> bindExistingPushSubscription() async {
     final session = api.session;
-    if (!kIsWeb || session == null || pushBoundSession == session) return;
+    if (session == null || pushBoundSession == session) return;
     pushBoundSession = session;
     if (!alertPreferences.notificationsEnabled) {
       final removed = await setPushSubscription(api, false);
@@ -641,6 +643,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
                 ),
+              ] else if (role == 'cashier') ...[
+                _accountsCard(),
+                const SectionHeading('Caja'),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.history),
+                    title: const Text('Historial de boletas'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => PaymentHistoryPage(api: api),
+                      ),
+                    ),
+                  ),
+                ),
+                CashierStatisticsMenu(api: api),
               ] else ...[
                 if (role == 'admin')
                   Card(
@@ -666,7 +684,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       ),
                     ),
                   ),
-                if (role == 'admin' || role == 'cashier') _accountsCard(),
+                if (role == 'admin') _accountsCard(),
                 if (role == 'kitchen')
                   Card(
                     child: ListTile(
@@ -703,7 +721,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
               ],
-              if (role == 'admin' || role == 'cashier') ...[
+              if (role == 'admin') ...[
                 const SizedBox(height: 14),
                 if (role == 'admin') const SectionHeading('Administración'),
                 if (role == 'admin')
@@ -719,7 +737,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                       ),
                     ),
                   ),
-                if (role == 'admin' || role == 'cashier')
+                if (role == 'admin')
                   Card(
                     child: ListTile(
                       leading: const Icon(Icons.history),
@@ -762,6 +780,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                             ),
                     ),
                   ),
+                if (role == 'admin') CashierStatisticsMenu(api: api),
               ],
             ] else if (!restoring && api.session != null) ...[
               FilledButton(

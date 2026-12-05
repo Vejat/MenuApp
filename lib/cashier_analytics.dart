@@ -619,7 +619,7 @@ class _SalesChart extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(monthly ? 'Mes más antiguo' : 'Hace 30 días'),

@@ -580,7 +580,26 @@ class _RestaurantPageState extends State<RestaurantPage> {
               ),
             ),
             title: Text(label),
-            subtitle: StatusLabel(state, color: accent),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StatusLabel(state, color: accent),
+                if (status != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      table['assignedWaiter'] is String
+                          ? 'Garzón asignado · ${table['assignedWaiter']}'
+                          : 'Sin garzón asignado',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),

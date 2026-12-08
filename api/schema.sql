@@ -33,6 +33,34 @@ CREATE TABLE IF NOT EXISTS visit_staff_assignments (
   assigned_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS visit_staff_assignments_username ON visit_staff_assignments (username, assigned_at DESC);
+WITH waiter_loads AS (
+  SELECT s.username,
+    COUNT(v.id)::bigint AS workload,
+    MAX(a.assigned_at) FILTER (WHERE v.id IS NOT NULL) AS last_assignment
+  FROM staff s
+  LEFT JOIN visit_staff_assignments a ON a.username = s.username
+  LEFT JOIN visits v ON v.id = a.visit_id AND v.status <> 'closed'
+  WHERE s.role = 'waiter' AND s.enabled
+  GROUP BY s.username
+), waiter_slots AS (
+  SELECT username,
+    ROW_NUMBER() OVER (ORDER BY workload, last_assignment ASC NULLS FIRST, username) - 1 AS slot,
+    COUNT(*) OVER () AS waiter_count
+  FROM waiter_loads
+), unassigned_visits AS (
+  SELECT v.id,
+    ROW_NUMBER() OVER (ORDER BY v.opened_at, v.id) - 1 AS sequence
+  FROM visits v
+  WHERE v.status <> 'closed'
+    AND NOT EXISTS (
+      SELECT 1 FROM visit_staff_assignments a WHERE a.visit_id = v.id
+    )
+)
+INSERT INTO visit_staff_assignments (visit_id, username)
+SELECT u.id, w.username
+FROM unassigned_visits u
+JOIN waiter_slots w ON w.slot = u.sequence % w.waiter_count
+ON CONFLICT (visit_id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS staff_shift_notes (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   shift_date date NOT NULL DEFAULT CURRENT_DATE,

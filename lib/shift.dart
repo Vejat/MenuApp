@@ -127,7 +127,11 @@ class _ShiftPageState extends State<ShiftPage> {
                     leading: const Icon(Icons.table_restaurant),
                     title: Text(table['label'] as String),
                     subtitle: Text(
-                      '${table['username'] == snapshot.data!['username'] ? 'Asignada a ti' : 'Garzón: ${table['username']}'} · ${table['orderCount']} pedidos',
+                      '${table['username'] == null
+                          ? 'Sin garzón asignado'
+                          : table['username'] == snapshot.data!['username']
+                          ? 'Asignada a ti'
+                          : 'Garzón: ${table['username']}'} · ${table['orderCount']} pedidos',
                     ),
                   ),
                 ),

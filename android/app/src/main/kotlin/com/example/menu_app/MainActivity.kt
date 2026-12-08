@@ -25,7 +25,8 @@ class MainActivity : FlutterActivity() {
     private val alertTypes = listOf(
         "new_order", "order_ready_for_pickup", "order_unready", "waiter_called",
         "bill_requested", "payment_confirmed", "kitchen_help", "product_unavailable",
-        "kitchen_help_acknowledged", "product_stockout_acknowledged", "bill_reopened"
+        "kitchen_help_acknowledged", "product_stockout_acknowledged", "bill_reopened",
+        "staff_incident"
     )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -151,6 +152,7 @@ class MainActivity : FlutterActivity() {
         val pattern = when (type) {
             "waiter_called", "bill_requested" -> longArrayOf(0, 220, 80, 220)
             "product_unavailable", "kitchen_help" -> longArrayOf(0, 180, 70, 180, 70, 260)
+            "staff_incident" -> longArrayOf(0, 350, 100, 350, 100, 600)
             else -> longArrayOf(0, 160, 80, 220)
         }
         val vibrator = if (Build.VERSION.SDK_INT >= 31) {
@@ -178,6 +180,7 @@ class MainActivity : FlutterActivity() {
         "kitchen_help_acknowledged" -> "Garzón en camino"
         "product_stockout_acknowledged" -> "Producto agotado informado"
         "bill_reopened" -> "Cuenta reabierta"
+        "staff_incident" -> "Incidencia importante"
         else -> "Aviso de MenuApp"
     }
 
@@ -190,6 +193,7 @@ class MainActivity : FlutterActivity() {
             "payment_confirmed" -> "payment_confirmed"
             "kitchen_help" -> "alert_help"
             "product_unavailable" -> "alert_stockout"
+            "staff_incident" -> "alert_stockout"
             "kitchen_help_acknowledged", "product_stockout_acknowledged" -> "alert_ack"
             else -> "alert_reopened"
         }
@@ -204,6 +208,7 @@ class MainActivity : FlutterActivity() {
             "payment_confirmed" -> "ic_notice_payment"
             "kitchen_help" -> "ic_notice_help"
             "product_unavailable" -> "ic_notice_stockout"
+            "staff_incident" -> "ic_notice_stockout"
             "bill_reopened" -> "ic_notice_reopen"
             else -> "ic_notice_ack"
         }

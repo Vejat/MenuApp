@@ -3,125 +3,23 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 
 class ShiftPage extends StatefulWidget {
-  const ShiftPage({super.key, required this.api, required this.role});
+  const ShiftPage({super.key, required this.api});
   final Api api;
-  final String role;
 
   @override
   State<ShiftPage> createState() => _ShiftPageState();
 }
 
 class _ShiftPageState extends State<ShiftPage> {
-  late Future<Map<String, dynamic>> data = load();
-  bool shiftBusy = false;
-  String noteFilter = 'all';
+  late Future<Map<String, dynamic>> data = widget.api.request('/staff/shift');
 
-  Future<Map<String, dynamic>> load() => widget.api.request('/staff/shift');
+  void reload() => setState(() => data = widget.api.request('/staff/shift'));
 
-  void reload() {
-    if (mounted) setState(() => data = load());
-  }
-
-  Future<void> changeShift(bool start) async {
-    setState(() => shiftBusy = true);
-    try {
-      await widget.api.request(
-        '/staff/shift/${start ? 'start' : 'end'}',
-        body: {},
-      );
-      reload();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(apiMessage(error))));
-      }
-    } finally {
-      if (mounted) setState(() => shiftBusy = false);
-    }
-  }
-
-  Future<void> addNote(String kind) async {
-    final controller = TextEditingController();
-    final form = GlobalKey<FormState>();
-    final details = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          kind == 'task' ? 'Registrar tarea' : 'Registrar incidencia',
-        ),
-        content: Form(
-          key: form,
-          child: TextFormField(
-            controller: controller,
-            autofocus: true,
-            maxLines: 4,
-            maxLength: 2000,
-            decoration: const InputDecoration(
-              labelText: '¿Qué ocurrió o qué hiciste?',
-            ),
-            validator: (value) => value == null || value.trim().isEmpty
-                ? 'Escribe un detalle.'
-                : null,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState?.validate() == true) {
-                Navigator.pop(context, controller.text.trim());
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (details == null) return;
-    try {
-      await widget.api.request(
-        '/staff/shift',
-        body: {'kind': kind, 'details': details},
-      );
-      reload();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
-      }
-    }
-  }
-
-  String clock(BuildContext context, Object? value) {
+  String time(BuildContext context, Object? value) {
     if (value is! String) return '—';
-    final date = DateTime.parse(value).toLocal();
+    final local = DateTime.parse(value).toLocal();
     return MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(date));
-  }
-
-  String dateTime(BuildContext context, Object? value) {
-    if (value is! String) return '—';
-    final date = DateTime.parse(value).toLocal();
-    final localizations = MaterialLocalizations.of(context);
-    return '${localizations.formatMediumDate(date)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
-  }
-
-  String timeRange(
-    BuildContext context,
-    Object? start,
-    Object? end, {
-    bool adminRange = false,
-  }) {
-    if (start is! String) return 'Sin turnos registrados hoy';
-    if (adminRange) {
-      return '${dateTime(context, start)} – ${end is String ? dateTime(context, end) : 'ahora'}';
-    }
-    return 'Inicio ${clock(context, start)} · ${end is String ? 'salida ${clock(context, end)}' : 'en curso'}';
+        .formatTimeOfDay(TimeOfDay.fromDateTime(local));
   }
 
   String duration(Object? value) {
@@ -133,6 +31,24 @@ class _ShiftPageState extends State<ShiftPage> {
     final remainder = minutes % 60;
     return remainder == 0 ? '${hours} h' : '${hours} h ${remainder} min';
   }
+
+  Widget sectionTitle(BuildContext context, String title, String hint) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 2),
+            Text(
+              hint,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
 
   Widget metric(
     BuildContext context, {
@@ -165,217 +81,140 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  Widget sectionHeading(BuildContext context, String title, String hint) =>
-      Padding(
-        padding: const EdgeInsets.only(top: 16, bottom: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 2),
-            Text(
-              hint,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
+  String roleLabel(Object? role) => switch (role) {
+    'kitchen' => 'Cocina',
+    'waiter' => 'Garzón',
+    'cashier' => 'Caja',
+    _ => 'Personal',
+  };
 
   Widget summaryTab(BuildContext context, Map<String, dynamic> data) {
-    final summary = data['summary'] as Map<String, dynamic>? ?? {};
-    final current = data['currentShift'] as Map<String, dynamic>?;
-    final admin = widget.role == 'admin';
-    final start = admin ? summary['rangeStart'] : summary['startedAt'];
-    final end = admin ? summary['rangeEnd'] : summary['endedAt'];
-    final hasRange = start is String;
+    final summary = data['summary'] as Map<String, dynamic>;
     final tables = (summary['tablesServed'] as num? ?? 0).toInt();
     final delivered = (summary['deliveredOrders'] as num? ?? 0).toInt();
-    final prepared = (summary['preparedOrders'] as num? ?? 0).toInt();
-    final workers = (summary['activeWorkers'] as num? ?? 0).toInt();
-    final isWorking = current != null;
-    final colors = Theme.of(context).colorScheme;
-    final statusTitle = admin
-        ? (workers == 0
-              ? 'No hay turnos activos'
-              : '$workers personas trabajando')
-        : isWorking
-        ? 'Turno en curso'
-        : hasRange
-        ? 'Último turno de hoy'
-        : 'Aún no has iniciado tu turno';
-    final statusHint = admin
-        ? timeRange(context, start, end, adminRange: true)
-        : hasRange
-        ? timeRange(context, start, end)
-        : 'Inicia el turno para medir tus mesas, pedidos y tiempos.';
-
+    final preparedOrders = (summary['preparedOrders'] as num? ?? 0).toInt();
+    final preparedItems = (summary['preparedItems'] as num? ?? 0).toInt();
+    final start = summary['rangeStart'];
+    final end = summary['rangeEnd'];
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Card(
-          color: isWorking ? colors.primaryContainer : null,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
+          color: Theme.of(context).colorScheme.primaryContainer,
+          child: ListTile(
+            leading: Icon(
+              Icons.today_outlined,
+              color: Theme.of(context).colorScheme.primary,
+              size: 28,
+            ),
+            title: const Text('Actividad de hoy'),
+            subtitle: Text(
+              'Desde ${time(context, start)} hasta ${time(context, end)} · Hora local',
+            ),
+            trailing: IconButton(
+              tooltip: 'Actualizar actividad',
+              onPressed: reload,
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
+        ),
+        sectionTitle(
+          context,
+          'Servicio',
+          'Las mesas se atribuyen al garzón responsable. La entrega se mide desde que ingresa el pedido hasta que llega a la mesa.',
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = (constraints.maxWidth - 10) / 2;
+            return Wrap(
+              spacing: 10,
               children: [
-                Icon(
-                  admin
-                      ? Icons.groups_outlined
-                      : isWorking
-                      ? Icons.play_circle_outline
-                      : Icons.schedule_outlined,
-                  color: colors.primary,
-                  size: 28,
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Mesas atendidas',
+                    value: '$tables',
+                    hint: 'Visitas asignadas hoy',
+                    icon: Icons.table_restaurant_outlined,
+                  ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        statusTitle,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 3),
-                      Text(statusHint),
-                    ],
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Pedidos entregados',
+                    value: '$delivered',
+                    hint: 'Entregas registradas hoy',
+                    icon: Icons.room_service_outlined,
+                  ),
+                ),
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Tiempo hasta entrega',
+                    value: duration(summary['averageDeliverySeconds']),
+                    hint: 'Ingreso del pedido → entrega',
+                    icon: Icons.timer_outlined,
                   ),
                 ),
               ],
-            ),
-          ),
+            );
+          },
         ),
-        if (!admin)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: SizedBox(
-              width: double.infinity,
-              child: isWorking
-                  ? OutlinedButton.icon(
-                      onPressed: shiftBusy ? null : () => changeShift(false),
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: Text(shiftBusy ? 'Cerrando…' : 'Terminar turno'),
-                    )
-                  : FilledButton.icon(
-                      onPressed: shiftBusy ? null : () => changeShift(true),
-                      icon: const Icon(Icons.play_circle_outline),
-                      label: Text(shiftBusy ? 'Iniciando…' : 'Iniciar turno'),
-                    ),
-            ),
-          ),
-        sectionHeading(
+        sectionTitle(
           context,
-          admin ? 'Resultado del equipo' : 'Tu actividad',
-          admin
-              ? 'Actividad registrada en el rango de turnos que aparece arriba.'
-              : 'Los tiempos se calculan con los cambios de estado de cada pedido.',
+          'Cocina',
+          'El tiempo empieza cuando se ingresa el pedido y termina cuando cocina lo marca listo.',
         ),
-        if (hasRange &&
-            (admin || widget.role == 'waiter' || widget.role == 'kitchen'))
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final width = (constraints.maxWidth - 10) / 2;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 2,
-                children: [
-                  if (admin || widget.role == 'waiter') ...[
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Mesas atendidas',
-                        value: '$tables',
-                        hint: 'Visitas asignadas en el turno',
-                        icon: Icons.table_restaurant_outlined,
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Pedidos entregados',
-                        value: '$delivered',
-                        hint: 'Marcados como entregados',
-                        icon: Icons.room_service_outlined,
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Tiempo hasta entrega',
-                        value: duration(summary['averageDeliverySeconds']),
-                        hint: 'Desde que llega hasta que se entrega',
-                        icon: Icons.timer_outlined,
-                      ),
-                    ),
-                  ],
-                  if (admin || widget.role == 'kitchen') ...[
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Comandas preparadas',
-                        value: '$prepared',
-                        hint: 'Pedidos marcados listos por cocina',
-                        icon: Icons.soup_kitchen_outlined,
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Tiempo de preparación',
-                        value: duration(summary['averagePreparationSeconds']),
-                        hint: 'Desde inicio de preparación hasta listo',
-                        icon: Icons.hourglass_bottom,
-                      ),
-                    ),
-                  ],
-                  if (admin)
-                    SizedBox(
-                      width: width,
-                      child: metric(
-                        context,
-                        label: 'Equipo en turno',
-                        value: '$workers',
-                        hint: 'Turnos que siguen abiertos',
-                        icon: Icons.groups_outlined,
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        if (!hasRange)
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.info_outline),
-              title: Text(
-                admin
-                    ? 'Aún no hay turnos registrados hoy.'
-                    : 'Los indicadores empiezan al iniciar el turno.',
-              ),
-              subtitle: Text(
-                admin
-                    ? 'Cuando el equipo registre su entrada, aquí aparecerán mesas, entregas y tiempos.'
-                    : 'Los pedidos anteriores seguirán visibles en sus pantallas, pero no se atribuyen a este turno.',
-              ),
-            ),
-          ),
-        if (hasRange &&
-            !admin &&
-            widget.role != 'waiter' &&
-            widget.role != 'kitchen')
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = (constraints.maxWidth - 10) / 2;
+            return Wrap(
+              spacing: 10,
+              children: [
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Platos preparados',
+                    value: '$preparedItems',
+                    hint: 'Unidades marcadas listas hoy',
+                    icon: Icons.restaurant_outlined,
+                  ),
+                ),
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Comandas listas',
+                    value: '$preparedOrders',
+                    hint: 'Pedidos completados por cocina',
+                    icon: Icons.soup_kitchen_outlined,
+                  ),
+                ),
+                SizedBox(
+                  width: width,
+                  child: metric(
+                    context,
+                    label: 'Demora hasta listo',
+                    value: duration(summary['averagePreparationSeconds']),
+                    hint: 'Ingreso del pedido → listo',
+                    icon: Icons.hourglass_bottom,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        if ((summary['staffWithActivity'] as num? ?? 0) == 0)
           const Card(
             child: ListTile(
               leading: Icon(Icons.info_outline),
-              title: Text('Este resumen está pensado para servicio y cocina.'),
+              title: Text('Todavía no hay actividad registrada hoy.'),
               subtitle: Text(
-                'Tu horario de turno y tus registros siguen disponibles en esta pantalla.',
+                'Los indicadores se actualizan al marcar pedidos como listos y entregados.',
               ),
             ),
           ),
@@ -383,14 +222,14 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  Widget teamShiftCard(BuildContext context, Map<String, dynamic> shift) {
-    final role = shift['role'] as String;
-    final kitchen = role == 'kitchen';
-    final active = shift['endedAt'] == null;
-    final tables = (shift['tablesServed'] as num? ?? 0).toInt();
-    final delivered = (shift['deliveredOrders'] as num? ?? 0).toInt();
-    final prepared = (shift['preparedOrders'] as num? ?? 0).toInt();
-    final labels = (shift['activeTables'] as List? ?? const []).cast<String>();
+  Widget memberCard(BuildContext context, Map<String, dynamic> member) {
+    final kitchen = member['role'] == 'kitchen';
+    final tables = (member['tablesServed'] as num? ?? 0).toInt();
+    final delivered = (member['deliveredOrders'] as num? ?? 0).toInt();
+    final preparedOrders = (member['preparedOrders'] as num? ?? 0).toInt();
+    final preparedItems = (member['preparedItems'] as num? ?? 0).toInt();
+    final activeTables = (member['activeTables'] as List? ?? const [])
+        .cast<String>();
     final colors = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
@@ -409,46 +248,31 @@ class _ShiftPageState extends State<ShiftPage> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        shift['username'] as String,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        '${kitchen
-                            ? 'Cocina'
-                            : role == 'waiter'
-                            ? 'Garzón'
-                            : role} · ${timeRange(context, shift['startedAt'], shift['endedAt'])}',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: colors.onSurfaceVariant),
-                      ),
-                    ],
+                  child: Text(
+                    member['username'] as String,
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text(active ? 'En turno' : 'Cerrado'),
-                  avatar: Icon(
-                    active ? Icons.circle : Icons.check_circle_outline,
-                    size: 14,
-                  ),
+                  label: Text(kitchen ? 'Cocina' : 'Garzón'),
                 ),
               ],
             ),
             const Divider(height: 22),
-            Text(
-              kitchen
-                  ? '$prepared comandas preparadas · promedio ${duration(shift['averagePreparationSeconds'])}'
-                  : '$tables mesas atendidas · $delivered pedidos entregados · promedio ${duration(shift['averageDeliverySeconds'])} hasta entrega',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-            if (!kitchen && labels.isNotEmpty) ...[
+            if ((kitchen ? preparedOrders : tables + delivered) == 0)
+              const Text('Sin actividad registrada hoy.')
+            else
+              Text(
+                kitchen
+                    ? '$preparedItems platos · $preparedOrders comandas listas · demora ${duration(member['averagePreparationSeconds'])}'
+                    : '$tables mesas atendidas · $delivered pedidos entregados · ${duration(member['averageDeliverySeconds'])} hasta entrega',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            if (!kitchen && activeTables.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
-                'Mesas que sigue atendiendo',
+                'Mesas activas',
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               const SizedBox(height: 6),
@@ -456,7 +280,7 @@ class _ShiftPageState extends State<ShiftPage> {
                 spacing: 6,
                 runSpacing: 4,
                 children: [
-                  for (final label in labels) Chip(label: Text(label)),
+                  for (final table in activeTables) Chip(label: Text(table)),
                 ],
               ),
             ],
@@ -467,126 +291,55 @@ class _ShiftPageState extends State<ShiftPage> {
   }
 
   Widget teamTab(BuildContext context, Map<String, dynamic> data) {
-    if (widget.role != 'admin') {
-      return ListView(
-        padding: const EdgeInsets.all(16),
-        children: const [
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.admin_panel_settings_outlined),
-              title: Text('Vista del equipo'),
-              subtitle: Text(
-                'La administración puede revisar los turnos de todo el equipo aquí.',
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    final shifts = (data['team'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-    final waiters = shifts.where((shift) => shift['role'] == 'waiter').toList();
-    final kitchen = shifts
-        .where((shift) => shift['role'] == 'kitchen')
-        .toList();
-    final others = shifts
-        .where((shift) => !['waiter', 'kitchen'].contains(shift['role']))
-        .toList();
+    final members = (data['team'] as List).cast<Map<String, dynamic>>();
+    final waiters = members.where((member) => member['role'] == 'waiter');
+    final kitchen = members.where((member) => member['role'] == 'kitchen');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        sectionHeading(
+        sectionTitle(
           context,
           'Garzones',
-          'Mesas activas, entregas y tiempo promedio por persona.',
+          'Mesas activas, entregas y demora promedio de hoy.',
         ),
         if (waiters.isEmpty)
           const Card(
-            child: ListTile(
-              title: Text('Aún no hay turnos de garzón registrados hoy.'),
-            ),
+            child: ListTile(title: Text('No hay garzones habilitados.')),
           ),
-        for (final shift in waiters) teamShiftCard(context, shift),
-        sectionHeading(
+        for (final member in waiters) memberCard(context, member),
+        sectionTitle(
           context,
           'Cocina',
-          'Comandas listas y duración promedio de preparación.',
+          'Platos preparados y demora desde que entra la comanda hasta que queda lista.',
         ),
         if (kitchen.isEmpty)
           const Card(
             child: ListTile(
-              title: Text('Aún no hay turnos de cocina registrados hoy.'),
+              title: Text('No hay personal de cocina habilitado.'),
             ),
           ),
-        for (final shift in kitchen) teamShiftCard(context, shift),
-        if (others.isNotEmpty) ...[
-          sectionHeading(context, 'Otros perfiles', 'Turnos registrados hoy.'),
-          for (final shift in others) teamShiftCard(context, shift),
-        ],
+        for (final member in kitchen) memberCard(context, member),
       ],
     );
   }
 
-  Widget recordTab(BuildContext context, Map<String, dynamic> data) {
-    final allNotes = (data['notes'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-    final notes = allNotes
-        .where((note) => noteFilter == 'all' || note['kind'] == noteFilter)
-        .toList();
+  Widget incidentsTab(BuildContext context, Map<String, dynamic> data) {
+    final notes = (data['notes'] as List).cast<Map<String, dynamic>>();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        sectionHeading(
+        sectionTitle(
           context,
-          'Tareas e incidencias',
-          'Registro de hoy, ordenado por hora y trabajador.',
+          'Incidencias',
+          'Avisos reportados hoy por el personal, ordenados por hora y responsable.',
         ),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final item in const [
-              ('all', 'Todo'),
-              ('task', 'Tareas'),
-              ('incident', 'Incidencias'),
-            ])
-              FilterChip(
-                label: Text(item.$2),
-                selected: noteFilter == item.$1,
-                onSelected: (_) => setState(() => noteFilter = item.$1),
-              ),
-          ],
-        ),
-        if (widget.role == 'waiter' || widget.role == 'kitchen') ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => addNote('task'),
-                icon: const Icon(Icons.add_task),
-                label: const Text('Registrar tarea'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => addNote('incident'),
-                icon: const Icon(Icons.report_problem_outlined),
-                label: const Text('Registrar incidencia'),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 8),
         if (notes.isEmpty)
-          Card(
+          const Card(
             child: ListTile(
-              leading: const Icon(Icons.event_note_outlined),
-              title: Text(
-                noteFilter == 'all'
-                    ? 'Todavía no hay registros.'
-                    : 'No hay registros de este tipo.',
-              ),
-              subtitle: const Text(
-                'Las tareas e incidencias aparecerán aquí con su hora y responsable.',
+              leading: Icon(Icons.check_circle_outline),
+              title: Text('No hay incidencias reportadas hoy.'),
+              subtitle: Text(
+                'Los avisos nuevos aparecerán aquí y llegarán como notificación.',
               ),
             ),
           ),
@@ -594,15 +347,13 @@ class _ShiftPageState extends State<ShiftPage> {
           Card(
             child: ListTile(
               leading: Icon(
-                note['kind'] == 'incident'
-                    ? Icons.report_problem_outlined
-                    : Icons.task_alt,
+                Icons.error_outline,
+                color: Theme.of(context).colorScheme.error,
               ),
               title: Text(note['details'] as String),
               subtitle: Text(
-                '${clock(context, note['createdAt'])} · ${note['username']} · ${note['kind'] == 'incident' ? 'Incidencia' : 'Tarea'}',
+                '${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
               ),
-              isThreeLine: false,
             ),
           ),
       ],
@@ -614,12 +365,12 @@ class _ShiftPageState extends State<ShiftPage> {
     length: 3,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Turno y equipo'),
+        title: const Text('Actividad y equipo'),
         bottom: const TabBar(
           tabs: [
             Tab(text: 'Resumen'),
             Tab(text: 'Equipo'),
-            Tab(text: 'Registro'),
+            Tab(text: 'Incidencias'),
           ],
         ),
         actions: [
@@ -650,11 +401,103 @@ class _ShiftPageState extends State<ShiftPage> {
             children: [
               summaryTab(context, result),
               teamTab(context, result),
-              recordTab(context, result),
+              incidentsTab(context, result),
             ],
           );
         },
       ),
+    ),
+  );
+}
+
+class IncidentReportPage extends StatefulWidget {
+  const IncidentReportPage({super.key, required this.api});
+  final Api api;
+
+  @override
+  State<IncidentReportPage> createState() => _IncidentReportPageState();
+}
+
+class _IncidentReportPageState extends State<IncidentReportPage> {
+  final form = GlobalKey<FormState>();
+  final details = TextEditingController();
+  bool saving = false;
+
+  @override
+  void dispose() {
+    details.dispose();
+    super.dispose();
+  }
+
+  Future<void> submit() async {
+    if (form.currentState?.validate() != true) return;
+    setState(() => saving = true);
+    try {
+      await widget.api.request(
+        '/staff/incidents',
+        body: {'details': details.text.trim()},
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Incidencia enviada. Administración recibió un aviso prioritario.',
+          ),
+        ),
+      );
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (mounted) {
+        setState(() => saving = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Reportar incidencia')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: Theme.of(context).colorScheme.errorContainer,
+          child: const ListTile(
+            leading: Icon(Icons.notification_important_outlined),
+            title: Text('Administración recibirá una notificación'),
+            subtitle: Text(
+              'Describe qué pasó, dónde y si requiere atención inmediata.',
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Form(
+          key: form,
+          child: TextFormField(
+            controller: details,
+            autofocus: true,
+            minLines: 5,
+            maxLines: 9,
+            maxLength: 2000,
+            decoration: const InputDecoration(
+              labelText: '¿Qué ocurrió?',
+              hintText: 'Incluye la mesa o el área y los detalles importantes.',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Describe la incidencia para poder enviarla.'
+                : null,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: saving ? null : submit,
+          icon: const Icon(Icons.send_outlined),
+          label: Text(saving ? 'Enviando…' : 'Enviar incidencia'),
+        ),
+      ],
     ),
   );
 }

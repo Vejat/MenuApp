@@ -164,7 +164,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'kitchen_help' => int.tryParse(id ?? '') != null,
       'product_unavailable' => int.tryParse(id ?? '') != null,
       'kitchen_help_acknowledged' ||
-      'product_stockout_acknowledged' => int.tryParse(id ?? '') != null,
+      'product_stockout_acknowledged' ||
+      'staff_incident' => int.tryParse(id ?? '') != null,
       'bill_requested' ||
       'payment_confirmed' ||
       'bill_reopened' => RegExp(r'^[a-f0-9-]{36}$').hasMatch(id ?? ''),
@@ -187,8 +188,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
   }
 
   void showStaffAlert(Map<String, dynamic> alert) {
-    if (!mounted || role != 'waiter') return;
     final type = alert['type'] as String?;
+    if (!mounted ||
+        (role != 'waiter' && !(role == 'admin' && type == 'staff_incident'))) {
+      return;
+    }
     final table = alert['table'] as String? ?? 'Restaurante';
     final id = alert['id'];
     final (icon, text) = switch (type) {
@@ -215,6 +219,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'product_unavailable' => (
         Icons.inventory_2_outlined,
         alert['body'] as String? ?? 'Cocina informó un producto agotado.',
+      ),
+      'staff_incident' => (
+        Icons.notification_important_outlined,
+        alert['body'] as String? ?? 'El personal reportó una incidencia.',
       ),
       _ => (null, null),
     };
@@ -438,14 +446,14 @@ class _RestaurantPageState extends State<RestaurantPage> {
           icon: Icons.receipt_long_outlined,
           onTap: () => push(OrdersPage(api: api, staff: true, role: 'admin')),
         ),
-        _adminAction(
-          title: 'Turno y equipo',
-          subtitle: 'Resumen, actividad del equipo y registros',
-          icon: Icons.assignment_ind_outlined,
-          onTap: () => push(ShiftPage(api: api, role: 'admin')),
-        ),
       ],
       'Estadísticas' => [
+        _adminAction(
+          title: 'Actividad y equipo',
+          subtitle: 'Mesas, entregas, cocina e incidencias de hoy',
+          icon: Icons.groups_outlined,
+          onTap: () => push(ShiftPage(api: api)),
+        ),
         CashierStatisticsMenu(api: api),
         _adminAction(
           title: 'Historial de boletas',
@@ -893,15 +901,15 @@ class _RestaurantPageState extends State<RestaurantPage> {
               if (role != null && role != 'admin')
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.assignment_ind_outlined),
-                    title: const Text('Turno y equipo'),
+                    leading: const Icon(Icons.notification_important_outlined),
+                    title: const Text('Incidencia'),
                     subtitle: const Text(
-                      'Resumen del turno, equipo y registro de actividad',
+                      'Informar un problema a administración',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
-                        builder: (_) => ShiftPage(api: api, role: role!),
+                        builder: (_) => IncidentReportPage(api: api),
                       ),
                     ),
                   ),

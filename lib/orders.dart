@@ -1017,6 +1017,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   late final stockout = widget.api.request(
     '/staff/kitchen/stockouts/${widget.id}',
   );
+  late final incident = widget.api.request('/staff/incidents/${widget.id}');
   bool attendingCall = false;
   bool attendedCall = false;
   bool acknowledgingStockout = false;
@@ -1034,15 +1035,20 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
       'product_unavailable' => 'Producto agotado',
       'kitchen_help_acknowledged' => 'Apoyo en camino',
       'product_stockout_acknowledged' => 'Producto agotado informado',
+      'staff_incident' => 'Incidencia importante',
       'bill_reopened' => 'Cuenta reabierta',
       _ => 'Pago confirmado',
     };
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ScreenColumn(
-        child:
-            widget.type == 'product_unavailable' ||
-                widget.type == 'product_stockout_acknowledged'
+        child: widget.type == 'staff_incident'
+            ? FutureBuilder<Map<String, dynamic>>(
+                future: incident,
+                builder: buildIncident,
+              )
+            : widget.type == 'product_unavailable' ||
+                  widget.type == 'product_stockout_acknowledged'
             ? FutureBuilder<Map<String, dynamic>>(
                 future: stockout,
                 builder: (context, snapshot) {
@@ -1140,6 +1146,51 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
             ? FutureBuilder(future: kitchenCall, builder: buildKitchenHelp)
             : StreamBuilder(stream: updates, builder: buildActiveDetail),
       ),
+    );
+  }
+
+  Widget buildIncident(
+    BuildContext context,
+    AsyncSnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    if (snapshot.hasError) return message(apiMessage(snapshot.error));
+    final incident = snapshot.data?['incident'] as Map<String, dynamic>?;
+    if (incident == null)
+      return const Center(child: CircularProgressIndicator());
+    final colors = Theme.of(context).colorScheme;
+    final createdAt = DateTime.parse(incident['createdAt'] as String).toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: colors.errorContainer,
+          child: ListTile(
+            leading: Icon(
+              Icons.notification_important_outlined,
+              color: colors.error,
+            ),
+            title: Text('Reportada por ${incident['username']}'),
+            subtitle: Text(
+              '${switch (incident['role']) {
+                'kitchen' => 'Cocina',
+                'waiter' => 'Garzón',
+                'cashier' => 'Caja',
+                _ => 'Personal',
+              }} · ${localizations.formatMediumDate(createdAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(createdAt))}',
+            ),
+          ),
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              incident['details'] as String,
+              style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

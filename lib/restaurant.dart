@@ -329,6 +329,155 @@ class _RestaurantPageState extends State<RestaurantPage> {
     unawaited(run(refresh));
   }
 
+  Widget _adminHomeButton({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 132,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _TileIcon(icon),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _adminAction({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) => Card(
+    child: ListTile(
+      leading: _TileIcon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: onTap,
+    ),
+  );
+
+  void openAdminSection(String section) {
+    void push(Widget page) =>
+        Navigator.of(context)
+            .push<void>(MaterialPageRoute(builder: (_) => page));
+
+    final List<Widget> actions = switch (section) {
+      'Cocina' => [
+        _adminAction(
+          title: 'Panel de cocina',
+          subtitle: 'Cola de preparación, platos listos y avisos',
+          icon: Icons.soup_kitchen,
+          onTap: () => push(KitchenPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Avisos de cocina',
+          subtitle: 'Solicitudes de apoyo y productos agotados',
+          icon: Icons.support_agent,
+          onTap: () => push(KitchenRequestsPage(api: api)),
+        ),
+      ],
+      'Garzón' => [
+        _adminAction(
+          title: 'Mesas',
+          subtitle:
+              '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+          icon: Icons.table_restaurant_outlined,
+          onTap: () {
+            Navigator.of(context).pop();
+            startTables();
+          },
+        ),
+        _adminAction(
+          title: 'Avisos de cocina',
+          subtitle: 'Solicitudes de apoyo y productos agotados',
+          icon: Icons.support_agent,
+          onTap: () => push(KitchenRequestsPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Cuentas',
+          subtitle: 'Revisar solicitudes de pago',
+          icon: Icons.account_balance_wallet_outlined,
+          onTap: () => push(
+            OrdersPage(api: api, staff: true, account: true, role: 'admin'),
+          ),
+        ),
+        _adminAction(
+          title: 'Servicio',
+          subtitle: 'Pedidos listos y garzón encargado de cada entrega',
+          icon: Icons.room_service_outlined,
+          onTap: () => push(ServiceQueuePage(api: api, role: 'admin')),
+        ),
+        _adminAction(
+          title: 'Todos los pedidos',
+          subtitle: 'Revisar pedidos de todas las mesas',
+          icon: Icons.receipt_long_outlined,
+          onTap: () => push(OrdersPage(api: api, staff: true, role: 'admin')),
+        ),
+        _adminAction(
+          title: 'Turno y registro',
+          subtitle: 'Mesas asignadas, tareas e incidencias',
+          icon: Icons.assignment_ind_outlined,
+          onTap: () => push(ShiftPage(api: api, role: 'admin')),
+        ),
+      ],
+      'Estadísticas' => [
+        CashierStatisticsMenu(api: api),
+        _adminAction(
+          title: 'Historial de boletas',
+          subtitle: 'Consultar pagos confirmados',
+          icon: Icons.history,
+          onTap: () => push(PaymentHistoryPage(api: api)),
+        ),
+      ],
+      _ => [
+        _adminAction(
+          title: 'Usuarios y perfiles',
+          subtitle: 'Crear accesos para cocina, garzón y caja',
+          icon: Icons.manage_accounts,
+          onTap: () => push(UsersPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Platos',
+          subtitle: 'Editar carta, precios y disponibilidad',
+          icon: Icons.restaurant_menu,
+          onTap: () => push(ProductsPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Códigos de descuento',
+          subtitle: 'Crear y administrar promociones',
+          icon: Icons.local_offer_outlined,
+          onTap: () => push(DiscountsPage(api: api)),
+        ),
+      ],
+    };
+    push(_AdminSectionPage(title: section, children: actions));
+  }
+
   void startTableUpdates() {
     if (tablesSubscription != null ||
         !['admin', 'waiter', 'cashier'].contains(role)) {
@@ -589,7 +738,43 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 'cashier' => 'Panel de caja',
                 _ => 'Panel de garzón',
               }),
-              if (role == 'waiter') ...[
+              if (role == 'admin') ...[
+                LayoutBuilder(
+                  builder: (context, constraints) => Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final item in const [
+                        ('Cocina', 'Preparación y avisos', Icons.soup_kitchen),
+                        (
+                          'Garzón',
+                          'Mesas, pedidos y entregas',
+                          Icons.room_service_outlined,
+                        ),
+                        (
+                          'Estadísticas',
+                          'Ventas y rendimiento',
+                          Icons.query_stats,
+                        ),
+                        (
+                          'Administración',
+                          'Usuarios, carta y descuentos',
+                          Icons.admin_panel_settings_outlined,
+                        ),
+                      ])
+                        SizedBox(
+                          width: (constraints.maxWidth - 12) / 2,
+                          child: _adminHomeButton(
+                            title: item.$1,
+                            subtitle: item.$2,
+                            icon: item.$3,
+                            onTap: () => openAdminSection(item.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ] else if (role == 'waiter') ...[
                 Card(
                   child: ListTile(
                     leading: const _TileIcon(Icons.table_restaurant_outlined),
@@ -660,86 +845,33 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
                 CashierStatisticsMenu(api: api),
-              ] else ...[
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.table_restaurant_outlined),
-                      title: const Text('Mesas'),
-                      subtitle: Text(
-                        '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: busy ? null : startTables,
+              ] else if (role == 'kitchen') ...[
+                Card(
+                  child: ListTile(
+                    leading: const _TileIcon(Icons.soup_kitchen),
+                    title: const Text('Cocina'),
+                    subtitle: const Text(
+                      'Cola de pedidos, avisos y disponibilidad',
                     ),
-                  ),
-                if (role == 'admin')
-                  _alertEntry(
-                    icon: Icons.support_agent,
-                    title: 'Avisos de cocina',
-                    subtitle: 'Agotados y solicitudes que requieren atención',
-                    count: kitchenAlertCount,
+                    trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => KitchenRequestsPage(api: api),
-                      ),
+                      MaterialPageRoute(builder: (_) => KitchenPage(api: api)),
                     ),
                   ),
-                if (role == 'admin') _accountsCard(),
-                if (role == 'kitchen')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.soup_kitchen),
-                      title: const Text('Cocina'),
-                      subtitle: const Text(
-                        'Cola de preparación, avisos y disponibilidad',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => KitchenPage(api: api),
-                        ),
-                      ),
+                ),
+                _alertEntry(
+                  icon: Icons.support_agent,
+                  title: 'Avisos de cocina',
+                  subtitle: 'Solicitudes de apoyo y productos agotados',
+                  count: kitchenAlertCount,
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => KitchenRequestsPage(api: api),
                     ),
                   ),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.receipt_long_outlined),
-                      title: const Text('Pedidos'),
-                      subtitle: Text(
-                        role == 'waiter'
-                            ? 'Entregas y asistencia en mesas'
-                            : 'Pedidos y servicio completo',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              OrdersPage(api: api, staff: true, role: role),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.room_service_outlined),
-                      title: const Text('Servicio'),
-                      subtitle: const Text(
-                        'Pedidos listos y garzón encargado de cada entrega',
-                      ),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              ServiceQueuePage(api: api, role: role!),
-                        ),
-                      ),
-                    ),
-                  ),
+                ),
               ],
-              if (role != null)
+              if (role != null && role != 'admin')
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.assignment_ind_outlined),
@@ -755,67 +887,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
                 ),
-              if (role == 'admin') ...[
-                const SizedBox(height: 14),
-                if (role == 'admin') const SectionHeading('Administración'),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.manage_accounts),
-                      title: const Text('Usuarios y perfiles'),
-                      subtitle: const Text(
-                        'Crear accesos para cocina, garzón y caja',
-                      ),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(builder: (_) => UsersPage(api: api)),
-                      ),
-                    ),
-                  ),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.history),
-                      title: const Text('Historial de boletas'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => PaymentHistoryPage(api: api),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.restaurant_menu),
-                      title: const Text('Platos'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: busy
-                          ? null
-                          : () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => ProductsPage(api: api),
-                              ),
-                            ),
-                    ),
-                  ),
-                if (role == 'admin')
-                  Card(
-                    child: ListTile(
-                      leading: const _TileIcon(Icons.local_offer_outlined),
-                      title: const Text('Códigos de descuento'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: busy
-                          ? null
-                          : () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => DiscountsPage(api: api),
-                              ),
-                            ),
-                    ),
-                  ),
-                if (role == 'admin') CashierStatisticsMenu(api: api),
-              ],
             ] else if (!restoring && api.session != null) ...[
               FilledButton(
                 onPressed: busy ? null : () => run(refresh),
@@ -888,6 +959,24 @@ class _RestaurantPageState extends State<RestaurantPage> {
             ],
           ],
         ),
+      ),
+    ),
+  );
+}
+
+class _AdminSectionPage extends StatelessWidget {
+  const _AdminSectionPage({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: SafeArea(
+      child: ScreenColumn(
+        width: 600,
+        child: ListView(padding: const EdgeInsets.all(16), children: children),
       ),
     ),
   );

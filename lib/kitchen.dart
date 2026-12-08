@@ -1024,6 +1024,40 @@ class _KitchenPageState extends State<KitchenPage> {
                 fontWeight: waiting ? FontWeight.w800 : FontWeight.normal,
               ),
             ),
+            if (order['assignedWaiter'] is String &&
+                (order['assignedWaiter'] as String).isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.delivery_dining_outlined,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'GARZÓN QUE ENTREGA · ${order['assignedWaiter']}',
+                        style: TextStyle(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 7),
             for (final line
                 in (order['lines'] as List).cast<Map<String, dynamic>>())

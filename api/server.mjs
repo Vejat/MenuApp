@@ -835,10 +835,14 @@ async function route(request, response) {
     return {};
   }
   if (method === 'GET' && (path === '/staff/orders' || path === '/staff/orders/events')) {
-    const { role } = await staffAccount(request);
+    const { role, username } = await staffAccount(request);
     if (!['admin', 'waiter', 'cashier'].includes(role)) throw new ApiError(403, 'Este panel es exclusivo de servicio y caja.');
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
-    return { ...await listOrders(database), visits: await visitSummary(database) };
+    const assignedTo = role === 'waiter' ? username : null;
+    return {
+      ...await listOrders(database, null, { assignedTo }),
+      visits: await visitSummary(database, null, assignedTo),
+    };
   }
   if (method === 'GET' && path === '/staff/catalog') {
     const { role } = await staffAccount(request);

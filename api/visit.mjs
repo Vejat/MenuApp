@@ -62,7 +62,7 @@ export function normalizeCode(value) {
   return value.trim().toUpperCase();
 }
 
-export async function visitSummary(database, visitId) {
+export async function visitSummary(database, visitId, assignedTo = null) {
   const { rows } = await database.query(
     `SELECT visits.id, table_id AS "tableId", label, visits.status, discount_code AS code, discount_percent AS percent,
       bill_method AS method, review, waiter_calls.id AS "callId",
@@ -74,7 +74,8 @@ export async function visitSummary(database, visitId) {
      LEFT JOIN waiter_calls ON waiter_calls.visit_id = visits.id AND attended_at IS NULL
      LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
      WHERE ($1::uuid IS NULL OR visits.id = $1) AND visits.status <> 'closed'
-     GROUP BY visits.id, label, waiter_calls.id, visit_staff_assignments.username ORDER BY label`, [visitId ?? null],
+       AND ($2::text IS NULL OR visit_staff_assignments.username = $2)
+     GROUP BY visits.id, label, waiter_calls.id, visit_staff_assignments.username ORDER BY label`, [visitId ?? null, assignedTo],
   );
   return rows.map(row => ({ ...row, ...totals(row.subtotal, row.percent) }));
 }

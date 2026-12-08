@@ -726,8 +726,9 @@ class _OrdersPageState extends State<OrdersPage> {
 }
 
 class ServiceQueuePage extends StatefulWidget {
-  const ServiceQueuePage({super.key, required this.api});
+  const ServiceQueuePage({super.key, required this.api, required this.role});
   final Api api;
+  final String role;
 
   @override
   State<ServiceQueuePage> createState() => _ServiceQueuePageState();
@@ -760,7 +761,9 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Servicio'),
+      title: Text(
+        widget.role == 'admin' ? 'Servicio · todas las mesas' : 'Servicio',
+      ),
       actions: [
         IconButton(
           tooltip: 'Configuración de avisos',
@@ -894,6 +897,34 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
               ],
             ),
             const SizedBox(height: 8),
+            if (order['assignedWaiter'] is String &&
+                (order['assignedWaiter'] as String).isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.room_service_outlined, color: colors.primary),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ENTREGA A · ${order['assignedWaiter']}',
+                        style: TextStyle(
+                          color: colors.onPrimaryContainer,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             for (final line in lines)
               Text('${line['quantity']} × ${line['name']}'),
             const SizedBox(height: 12),

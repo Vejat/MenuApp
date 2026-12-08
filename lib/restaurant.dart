@@ -627,7 +627,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   count: serviceAlertCount,
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
-                      builder: (_) => ServiceQueuePage(api: api),
+                      builder: (_) => ServiceQueuePage(api: api, role: role!),
                     ),
                   ),
                 ),
@@ -717,6 +717,23 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         MaterialPageRoute(
                           builder: (_) =>
                               OrdersPage(api: api, staff: true, role: role),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (role == 'admin')
+                  Card(
+                    child: ListTile(
+                      leading: const _TileIcon(Icons.room_service_outlined),
+                      title: const Text('Servicio'),
+                      subtitle: const Text(
+                        'Pedidos listos y garzón encargado de cada entrega',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ServiceQueuePage(api: api, role: role!),
                         ),
                       ),
                     ),

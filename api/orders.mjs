@@ -1,7 +1,7 @@
 import { digest } from './security.mjs';
 import { ApiError, discountFor, guestVisit, normalizeCode, transaction } from './visit.mjs';
 
-export async function listOrders(database, visitId, { includePaid = false } = {}) {
+export async function listOrders(database, visitId, { includePaid = false, assignedTo = null } = {}) {
   const { rows } = await database.query(
     `SELECT orders.id, orders.visit_id AS "visitId", label AS "table", orders.status, total::float8 AS total,
       orders.created_by AS "createdBy", visit_staff_assignments.username AS "assignedWaiter",
@@ -11,7 +11,8 @@ export async function listOrders(database, visitId, { includePaid = false } = {}
      LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
      WHERE ($1::uuid IS NULL OR orders.visit_id = $1)
        AND (visits.status <> 'closed' OR ($2 AND visits.id = $1 AND visits.paid_at IS NOT NULL))
-     ORDER BY orders.id DESC`, [visitId ?? null, includePaid],
+       AND ($3::text IS NULL OR visit_staff_assignments.username = $3)
+     ORDER BY orders.id DESC`, [visitId ?? null, includePaid, assignedTo],
   );
   return { orders: rows };
 }

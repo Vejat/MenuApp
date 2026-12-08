@@ -18,6 +18,7 @@ import 'payment_history.dart';
 import 'products.dart';
 import 'push_notifications.dart';
 import 'settings.dart';
+import 'shift.dart';
 import 'users.dart';
 
 class RestaurantPage extends StatefulWidget {
@@ -721,6 +722,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     ),
                   ),
               ],
+              if (role != null)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.assignment_ind_outlined),
+                    title: const Text('Turno y registro'),
+                    subtitle: const Text(
+                      'Mesas asignadas, tareas e incidencias',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => ShiftPage(api: api, role: role!),
+                      ),
+                    ),
+                  ),
+                ),
               if (role == 'admin') ...[
                 const SizedBox(height: 14),
                 if (role == 'admin') const SectionHeading('Administración'),

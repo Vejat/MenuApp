@@ -153,6 +153,35 @@ async function staffAccount(request) {
   return result.rows[0];
 }
 
+async function assignVisitWaiter(client, visitId) {
+  await client.query('SELECT pg_advisory_xact_lock(781204113)');
+  const { rows } = await client.query(
+    `WITH loads AS (
+       SELECT s.username,
+         COALESCE(SUM(CASE WHEN v.id IS NULL THEN 0 ELSE 1 + COALESCE(order_counts.count, 0) END), 0)::integer AS workload,
+         COUNT(v.id)::integer AS served,
+         MAX(vsa.assigned_at) FILTER (WHERE v.id IS NOT NULL) AS last_assignment
+       FROM staff s
+       LEFT JOIN visit_staff_assignments vsa ON vsa.username=s.username
+       LEFT JOIN visits v ON v.id=vsa.visit_id AND v.opened_at >= CURRENT_DATE
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::integer AS count FROM orders WHERE visit_id=v.id
+       ) order_counts ON true
+       WHERE s.role='waiter' AND s.enabled
+       GROUP BY s.username
+     )
+     SELECT username FROM loads
+     ORDER BY workload, served, last_assignment ASC NULLS FIRST, username
+     LIMIT 1`,
+  );
+  if (rows.length) {
+    await client.query(
+      'INSERT INTO visit_staff_assignments (visit_id, username) VALUES ($1,$2)',
+      [visitId, rows[0].username],
+    );
+  }
+}
+
 function qrUrl(qrToken, parameter = 'visita') {
   const url = new URL(origin);
   url.searchParams.set(parameter, qrToken);
@@ -236,6 +265,42 @@ async function route(request, response) {
       [digest(bearer(request)), soundEnabled, vibrationEnabled],
     );
     return { ok: true };
+  }
+  if (path === '/staff/shift') {
+    const { username, role } = await staffAccount(request);
+    if (method === 'GET') {
+      const [tables, notes] = await Promise.all([
+        database.query(
+          `SELECT d.id, d.label, v.id AS "visitId", v.status, a.username,
+             COUNT(o.id)::integer AS "orderCount"
+           FROM dining_tables d
+           JOIN visits v ON v.table_id=d.id AND v.status <> 'closed'
+           LEFT JOIN visit_staff_assignments a ON a.visit_id=v.id
+           LEFT JOIN orders o ON o.visit_id=v.id
+           GROUP BY d.id, d.label, v.id, v.status, a.username
+           ORDER BY d.id`,
+        ),
+        database.query(
+          `SELECT n.id, n.username, s.role, n.kind, n.details, n.created_at AS "createdAt"
+           FROM staff_shift_notes n JOIN staff s USING (username)
+           WHERE n.shift_date=CURRENT_DATE AND ($1='admin' OR n.username=$2)
+           ORDER BY n.created_at DESC LIMIT 200`, [role, username],
+        ),
+      ]);
+      return { username, tables: tables.rows, notes: notes.rows };
+    }
+    if (method === 'POST') {
+      const { kind, details } = await readBody(request);
+      if (!['task', 'incident'].includes(kind) || typeof details !== 'string' || !details.trim() || details.trim().length > 2000) {
+        throw new ApiError(400, 'Escribe una nota de hasta 2.000 caracteres y elige su tipo.');
+      }
+      const { rows } = await database.query(
+        `INSERT INTO staff_shift_notes (username, kind, details)
+         VALUES ($1,$2,$3) RETURNING id, username, kind, details, created_at AS "createdAt"`,
+        [username, kind, details.trim()],
+      );
+      return { note: rows[0] };
+    }
   }
   if (path === '/admin/users' || /^\/admin\/users\/[a-z0-9_.-]{3,64}\/(reset|disable)$/.test(path)) {
     const { role } = await staffAccount(request);
@@ -342,6 +407,7 @@ async function route(request, response) {
         if (!visitId) {
           visitId = randomUUID();
           await client.query('INSERT INTO visits (id, table_id, qr_token) VALUES ($1,$2,$3)', [visitId, tableId, token()]);
+          await assignVisitWaiter(client, visitId);
         }
         await client.query('INSERT INTO guest_sessions (token_hash, visit_id) VALUES ($1,$2)', [digest(session), visitId]);
         return { visitId, created: !visits.length };
@@ -879,6 +945,7 @@ async function route(request, response) {
     const { rows } = await database.query(
       `SELECT dining_tables.id, label, dining_tables.qr_token AS table_token,
         visits.id AS "visitId", visits.status, visits.qr_token, visits.review,
+        visit_staff_assignments.username AS "assignedWaiter",
         COALESCE(order_stats."orderCount", 0)::integer AS "orderCount",
         COALESCE(order_stats."readyCount", 0)::integer AS "readyCount",
         COALESCE(order_stats."inProgressCount", 0)::integer AS "inProgressCount",
@@ -886,6 +953,7 @@ async function route(request, response) {
         COALESCE(call_stats."callCount", 0)::integer AS "callCount"
        FROM dining_tables
        LEFT JOIN visits ON visits.table_id = dining_tables.id AND visits.status <> 'closed'
+       LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
        LEFT JOIN LATERAL (
          SELECT COUNT(*) AS "orderCount",
            COUNT(*) FILTER (WHERE status = 'ready') AS "readyCount",
@@ -937,12 +1005,14 @@ async function route(request, response) {
     }
     const { rows } = await transaction(database, async client => {
       await client.query('SELECT id FROM dining_tables WHERE id = $1 FOR UPDATE', [tableId]);
-      return client.query(
+      const result = await client.query(
         `INSERT INTO visits (id, table_id, qr_token)
          SELECT $1, id, $2 FROM dining_tables WHERE id = $3
          ON CONFLICT (table_id) WHERE status <> 'closed' DO NOTHING RETURNING id, qr_token`,
         [randomUUID(), token(), tableId],
       );
+      if (result.rows.length) await assignVisitWaiter(client, result.rows[0].id);
+      return result;
     });
     if (!rows.length) throw new ApiError(409, 'La mesa no existe o ya tiene una visita activa.');
     notifyOrders(rows[0].id);

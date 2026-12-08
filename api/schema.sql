@@ -27,6 +27,21 @@ CREATE TABLE IF NOT EXISTS staff_sessions (
   username text NOT NULL REFERENCES staff,
   expires_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS visit_staff_assignments (
+  visit_id uuid PRIMARY KEY REFERENCES visits ON DELETE CASCADE,
+  username text NOT NULL REFERENCES staff,
+  assigned_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS visit_staff_assignments_username ON visit_staff_assignments (username, assigned_at DESC);
+CREATE TABLE IF NOT EXISTS staff_shift_notes (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  shift_date date NOT NULL DEFAULT CURRENT_DATE,
+  username text NOT NULL REFERENCES staff,
+  kind text NOT NULL CHECK (kind IN ('task', 'incident')),
+  details text NOT NULL CHECK (length(details) BETWEEN 1 AND 2000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_shift_notes_date ON staff_shift_notes (shift_date, created_at DESC);
 ALTER TABLE staff_sessions ALTER COLUMN expires_at SET DEFAULT 'infinity';
 CREATE TABLE IF NOT EXISTS guest_sessions (
   token_hash text PRIMARY KEY,

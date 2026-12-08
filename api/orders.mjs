@@ -145,19 +145,22 @@ export async function confirmStaffOrder(database, username, visitId, body) {
   });
 }
 
-export async function advanceOrder(database, id, expected) {
+export async function advanceOrder(database, id, expected, username) {
   const next = new Map([['received', 'preparing'], ['preparing', 'ready'], ['ready', 'delivered']]).get(expected);
   if (!next) throw new ApiError(400, 'Estado de pedido inválido.');
   const { rows } = await database.query(
     `UPDATE orders SET status = $3,
        started_at = CASE WHEN $3 = 'preparing' THEN COALESCE(started_at, now()) ELSE started_at END,
        ready_at = CASE WHEN $3 = 'ready' THEN now() ELSE ready_at END,
-       delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END
+       delivered_at = CASE WHEN $3 = 'delivered' THEN now() ELSE delivered_at END,
+       started_by = CASE WHEN $3 = 'preparing' THEN COALESCE(started_by, $4) ELSE started_by END,
+       ready_by = CASE WHEN $3 = 'ready' THEN $4 ELSE ready_by END,
+       delivered_by = CASE WHEN $3 = 'delivered' THEN $4 ELSE delivered_by END
      FROM visits JOIN dining_tables ON dining_tables.id = visits.table_id
      WHERE orders.id = $1 AND orders.status = $2 AND visits.id = orders.visit_id
        AND visits.status <> 'closed'
      RETURNING orders.id, orders.visit_id AS "visitId", orders.guest_session_hash AS "guestSessionHash",
-       label AS "table", orders.status`, [id, expected, next],
+       label AS "table", orders.status`, [id, expected, next, username],
   );
   if (!rows.length) throw new ApiError(409, 'El pedido cambió. Revisa su estado actual.');
   return rows[0];

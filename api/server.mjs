@@ -266,10 +266,38 @@ async function route(request, response) {
     );
     return { ok: true };
   }
+  if (method === 'POST' && path === '/staff/shift/start') {
+    const { username, role } = await staffAccount(request);
+    const { rows } = await database.query(
+      `INSERT INTO staff_shifts (username, role)
+       VALUES ($1, $2)
+       ON CONFLICT (username) WHERE ended_at IS NULL DO NOTHING
+       RETURNING id, username, role, started_at AS "startedAt", ended_at AS "endedAt"`,
+      [username, role],
+    );
+    if (rows.length) return { shift: rows[0] };
+    const existing = await database.query(
+      `SELECT id, username, role, started_at AS "startedAt", ended_at AS "endedAt"
+       FROM staff_shifts WHERE username=$1 AND ended_at IS NULL`, [username],
+    );
+    return { shift: existing.rows[0] };
+  }
+  if (method === 'POST' && path === '/staff/shift/end') {
+    const { username } = await staffAccount(request);
+    const { rows } = await database.query(
+      `UPDATE staff_shifts SET ended_at=now()
+       WHERE username=$1 AND ended_at IS NULL
+       RETURNING id, username, role, started_at AS "startedAt", ended_at AS "endedAt"`,
+      [username],
+    );
+    if (!rows.length) throw new ApiError(409, 'No hay un turno abierto para cerrar.');
+    return { shift: rows[0] };
+  }
   if (path === '/staff/shift') {
     const { username, role } = await staffAccount(request);
     if (method === 'GET') {
-      const [tables, notes] = await Promise.all([
+      const dayStart = "date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago'";
+      const [tables, shifts, notes, current] = await Promise.all([
         database.query(
           `SELECT d.id, d.label, v.id AS "visitId", v.status, a.username,
              COUNT(o.id)::integer AS "orderCount"
@@ -281,13 +309,85 @@ async function route(request, response) {
            ORDER BY d.id`,
         ),
         database.query(
-          `SELECT n.id, n.username, s.role, n.kind, n.details, n.created_at AS "createdAt"
+          `SELECT sh.id, sh.username, sh.role, sh.started_at AS "startedAt",
+             sh.ended_at AS "endedAt",
+             COALESCE((SELECT COUNT(DISTINCT v.id)
+               FROM visit_staff_assignments a JOIN visits v ON v.id=a.visit_id
+               WHERE a.username=sh.username AND (
+                 v.opened_at BETWEEN sh.started_at AND COALESCE(sh.ended_at, now())
+                 OR EXISTS (
+                   SELECT 1 FROM orders delivered
+                   WHERE delivered.visit_id=v.id
+                     AND delivered.delivered_by=sh.username
+                     AND delivered.delivered_at BETWEEN sh.started_at AND COALESCE(sh.ended_at, now())
+                 )
+               )), 0)::integer AS "tablesServed",
+             COALESCE((SELECT array_agg(d.label ORDER BY d.id)
+               FROM visits v JOIN dining_tables d ON d.id=v.table_id
+               JOIN visit_staff_assignments a ON a.visit_id=v.id
+               WHERE a.username=sh.username AND v.status <> 'closed'), ARRAY[]::text[]) AS "activeTables",
+             COALESCE((SELECT COUNT(*) FROM orders o
+               JOIN visit_staff_assignments a ON a.visit_id=o.visit_id
+               WHERE a.username=sh.username AND o.delivered_at >= sh.started_at
+                 AND o.delivered_at <= COALESCE(sh.ended_at, now())
+                 AND o.delivered_by=sh.username), 0)::integer AS "deliveredOrders",
+             (SELECT AVG(EXTRACT(EPOCH FROM (o.delivered_at-o.created_at)))::float8
+               FROM orders o JOIN visit_staff_assignments a ON a.visit_id=o.visit_id
+               WHERE a.username=sh.username AND o.delivered_at >= sh.started_at
+                 AND o.delivered_at <= COALESCE(sh.ended_at, now())
+                 AND o.delivered_by=sh.username) AS "averageDeliverySeconds",
+             COALESCE((SELECT COUNT(*) FROM orders o
+               WHERE o.ready_by=sh.username AND o.ready_at >= sh.started_at
+                 AND o.ready_at <= COALESCE(sh.ended_at, now())), 0)::integer AS "preparedOrders",
+             (SELECT AVG(EXTRACT(EPOCH FROM (o.ready_at-COALESCE(o.started_at,o.created_at)))::float8)
+               FROM orders o WHERE o.ready_by=sh.username AND o.ready_at >= sh.started_at
+                 AND o.ready_at <= COALESCE(sh.ended_at, now())) AS "averagePreparationSeconds",
+             (SELECT COUNT(*) FROM orders o WHERE o.ready_by=sh.username
+               AND o.ready_at >= sh.started_at AND o.ready_at <= COALESCE(sh.ended_at, now()))::integer AS "preparationSamples"
+           FROM staff_shifts sh
+           WHERE COALESCE(sh.ended_at, now()) >= ${dayStart}
+           ORDER BY CASE sh.role WHEN 'waiter' THEN 0 WHEN 'kitchen' THEN 1 ELSE 2 END,
+             sh.started_at DESC, sh.username`,
+        ),
+        database.query(
+          `SELECT n.id, n.username, s.role, n.kind, n.details,
+             n.created_at AS "createdAt", n.shift_id AS "shiftId"
            FROM staff_shift_notes n JOIN staff s USING (username)
-           WHERE n.shift_date=CURRENT_DATE AND ($1='admin' OR n.username=$2)
-           ORDER BY n.created_at DESC LIMIT 200`, [role, username],
+           WHERE n.created_at >= ${dayStart} AND ($1='admin' OR n.username=$2)
+           ORDER BY n.created_at DESC, n.username ASC LIMIT 300`, [role, username],
+        ),
+        database.query(
+          `SELECT id, username, role, started_at AS "startedAt", ended_at AS "endedAt"
+           FROM staff_shifts WHERE username=$1 AND ended_at IS NULL`, [username],
         ),
       ]);
-      return { username, tables: tables.rows, notes: notes.rows };
+      const team = shifts.rows;
+      const ownShift = team.find(shift => shift.username === username && shift.endedAt == null)
+        ?? team.find(shift => shift.username === username);
+      const average = (rows, avgKey, countKey) => {
+        const count = rows.reduce((sum, row) => sum + (row[countKey] ?? 0), 0);
+        if (!count) return null;
+        return rows.reduce((sum, row) => sum + (row[avgKey] ?? 0) * (row[countKey] ?? 0), 0) / count;
+      };
+      const summary = role === 'admin' ? {
+        rangeStart: team.reduce((min, shift) => !min || shift.startedAt < min ? shift.startedAt : min, null),
+        rangeEnd: team.some(shift => shift.endedAt == null) ? null : team.reduce((max, shift) => !max || shift.endedAt > max ? shift.endedAt : max, null),
+        tablesServed: team.reduce((sum, shift) => sum + shift.tablesServed, 0),
+        deliveredOrders: team.reduce((sum, shift) => sum + shift.deliveredOrders, 0),
+        averageDeliverySeconds: average(team, 'averageDeliverySeconds', 'deliveredOrders'),
+        preparedOrders: team.reduce((sum, shift) => sum + shift.preparedOrders, 0),
+        averagePreparationSeconds: average(team, 'averagePreparationSeconds', 'preparationSamples'),
+        preparationSamples: team.reduce((sum, shift) => sum + shift.preparationSamples, 0),
+        activeWorkers: team.filter(shift => shift.endedAt == null).length,
+      } : ownShift ?? {};
+      return {
+        username, role,
+        currentShift: current.rows[0] ?? null,
+        summary,
+        team,
+        tables: tables.rows,
+        notes: notes.rows,
+      };
     }
     if (method === 'POST') {
       const { kind, details } = await readBody(request);
@@ -295,8 +395,9 @@ async function route(request, response) {
         throw new ApiError(400, 'Escribe una nota de hasta 2.000 caracteres y elige su tipo.');
       }
       const { rows } = await database.query(
-        `INSERT INTO staff_shift_notes (username, kind, details)
-         VALUES ($1,$2,$3) RETURNING id, username, kind, details, created_at AS "createdAt"`,
+        `INSERT INTO staff_shift_notes (shift_id, username, kind, details)
+         VALUES ((SELECT id FROM staff_shifts WHERE username=$1 AND ended_at IS NULL), $1, $2, $3)
+         RETURNING id, username, kind, details, created_at AS "createdAt", shift_id AS "shiftId"`,
         [username, kind, details.trim()],
       );
       return { note: rows[0] };
@@ -867,11 +968,11 @@ async function route(request, response) {
   }
   const orderAction = /^\/staff\/orders\/([1-9][0-9]{0,8})\/advance$/.exec(path);
   if (method === 'POST' && orderAction) {
-    const { role } = await staffAccount(request);
+    const { role, username } = await staffAccount(request);
     const { status } = await readBody(request);
     const allowed = role === 'admin' || (role === 'kitchen' && ['received', 'preparing'].includes(status)) || (role === 'waiter' && status === 'ready');
     if (!allowed) throw new ApiError(403, 'Tu perfil no puede cambiar este estado del pedido.');
-    const result = await advanceOrder(database, orderAction[1], status);
+    const result = await advanceOrder(database, orderAction[1], status, username);
     notifyOrders(result.visitId);
     if (result.status === 'preparing') {
       await notifyGuests(

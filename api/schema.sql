@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS staff_shift_notes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS staff_shift_notes_date ON staff_shift_notes (shift_date, created_at DESC);
+CREATE TABLE IF NOT EXISTS staff_shifts (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  username text NOT NULL REFERENCES staff,
+  role text NOT NULL CHECK (role IN ('admin', 'kitchen', 'waiter', 'cashier')),
+  started_at timestamptz NOT NULL DEFAULT now(),
+  ended_at timestamptz,
+  CHECK (ended_at IS NULL OR ended_at >= started_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS staff_shifts_one_open_per_user
+  ON staff_shifts (username) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS staff_shifts_started_at ON staff_shifts (started_at DESC);
+ALTER TABLE staff_shift_notes ADD COLUMN IF NOT EXISTS shift_id bigint REFERENCES staff_shifts;
 ALTER TABLE staff_sessions ALTER COLUMN expires_at SET DEFAULT 'infinity';
 CREATE TABLE IF NOT EXISTS guest_sessions (
   token_hash text PRIMARY KEY,
@@ -116,6 +128,9 @@ ALTER TABLE orders ADD COLUMN IF NOT EXISTS created_by text REFERENCES staff;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS started_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_at timestamptz;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS started_by text REFERENCES staff;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS ready_by text REFERENCES staff;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_by text REFERENCES staff;
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders (created_at DESC);
 UPDATE orders SET started_at = created_at
   WHERE status IN ('preparing', 'ready', 'delivered') AND started_at IS NULL;

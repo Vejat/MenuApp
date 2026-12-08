@@ -439,8 +439,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
           onTap: () => push(OrdersPage(api: api, staff: true, role: 'admin')),
         ),
         _adminAction(
-          title: 'Turno y registro',
-          subtitle: 'Mesas asignadas, tareas e incidencias',
+          title: 'Turno y equipo',
+          subtitle: 'Resumen, actividad del equipo y registros',
           icon: Icons.assignment_ind_outlined,
           onTap: () => push(ShiftPage(api: api, role: 'admin')),
         ),
@@ -894,9 +894,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 Card(
                   child: ListTile(
                     leading: const Icon(Icons.assignment_ind_outlined),
-                    title: const Text('Turno y registro'),
+                    title: const Text('Turno y equipo'),
                     subtitle: const Text(
-                      'Mesas asignadas, tareas e incidencias',
+                      'Resumen del turno, equipo y registro de actividad',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push<void>(

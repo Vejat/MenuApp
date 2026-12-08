@@ -66,13 +66,15 @@ export async function visitSummary(database, visitId) {
   const { rows } = await database.query(
     `SELECT visits.id, table_id AS "tableId", label, visits.status, discount_code AS code, discount_percent AS percent,
       bill_method AS method, review, waiter_calls.id AS "callId",
+      visit_staff_assignments.username AS "assignedWaiter",
       COALESCE(SUM(orders.total), 0)::float8 AS subtotal, COUNT(orders.id)::integer AS "orderCount",
       (COUNT(orders.id) FILTER (WHERE orders.status <> 'delivered'))::integer AS "pendingDelivery"
      FROM visits JOIN dining_tables ON dining_tables.id = table_id
      LEFT JOIN orders ON orders.visit_id = visits.id
      LEFT JOIN waiter_calls ON waiter_calls.visit_id = visits.id AND attended_at IS NULL
+     LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
      WHERE ($1::uuid IS NULL OR visits.id = $1) AND visits.status <> 'closed'
-     GROUP BY visits.id, label, waiter_calls.id ORDER BY label`, [visitId ?? null],
+     GROUP BY visits.id, label, waiter_calls.id, visit_staff_assignments.username ORDER BY label`, [visitId ?? null],
   );
   return rows.map(row => ({ ...row, ...totals(row.subtotal, row.percent) }));
 }

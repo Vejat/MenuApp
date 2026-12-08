@@ -657,6 +657,19 @@ class _OrdersPageState extends State<OrdersPage> {
               Text(
                 '${_orderTime(context, order)} · $units ${units == 1 ? 'plato' : 'platos'} · ${clp((order['total'] as num).toInt())}',
               ),
+              if (order['assignedWaiter'] is String &&
+                  (order['assignedWaiter'] as String).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    'Garzón a cargo · ${order['assignedWaiter']}',
+                    style: TextStyle(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
               if (widget.staff && order['createdBy'] != null)
                 Text('Tomado por ${order['createdBy']}'),
               const SizedBox(height: 4),

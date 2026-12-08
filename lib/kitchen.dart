@@ -842,6 +842,14 @@ class _KitchenPageState extends State<KitchenPage> {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                    if (order['assignedWaiter'] is String)
+                      Text(
+                        'Garzón · ${order['assignedWaiter']}',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
                     Text(
                       MaterialLocalizations.of(context).formatTimeOfDay(
                         TimeOfDay.fromDateTime(timeValue(order['createdAt'])),

@@ -4,10 +4,11 @@ import { ApiError, discountFor, guestVisit, normalizeCode, transaction } from '.
 export async function listOrders(database, visitId, { includePaid = false } = {}) {
   const { rows } = await database.query(
     `SELECT orders.id, visit_id AS "visitId", label AS "table", orders.status, total::float8 AS total,
-      orders.created_by AS "createdBy",
+      orders.created_by AS "createdBy", visit_staff_assignments.username AS "assignedWaiter",
       lines, created_at AS "createdAt"
      FROM orders JOIN visits ON visits.id = orders.visit_id
      JOIN dining_tables ON dining_tables.id = visits.table_id
+     LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
      WHERE ($1::uuid IS NULL OR visit_id = $1)
        AND (visits.status <> 'closed' OR ($2 AND visits.id = $1 AND visits.paid_at IS NOT NULL))
      ORDER BY orders.id DESC`, [visitId ?? null, includePaid],
@@ -165,9 +166,11 @@ export async function listKitchenQueue(database) {
   const [orders, calls] = await Promise.all([
     database.query(
       `SELECT orders.id, orders.status, orders.lines, orders.created_at AS "createdAt",
-        orders.started_at AS "startedAt", orders.ready_at AS "readyAt", label AS "table"
+        orders.started_at AS "startedAt", orders.ready_at AS "readyAt", label AS "table",
+        visit_staff_assignments.username AS "assignedWaiter"
        FROM orders JOIN visits ON visits.id = orders.visit_id
        JOIN dining_tables ON dining_tables.id = visits.table_id
+       LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id
        WHERE visits.status <> 'closed' AND orders.status <> 'delivered'
        ORDER BY orders.created_at ASC, orders.id ASC`,
     ),

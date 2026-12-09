@@ -220,5 +220,11 @@ export async function requestKitchenHelp(database, body) {
     [reason, details.trim(), orderId],
   );
   if (!rows.length) throw new ApiError(404, 'El pedido asociado ya no existe.');
-  return rows[0];
+  const visitId = orderId == null
+    ? null
+    : (await database.query(
+        'SELECT visit_id AS "visitId" FROM orders WHERE id = $1',
+        [orderId],
+      )).rows[0]?.visitId ?? null;
+  return { ...rows[0], visitId };
 }

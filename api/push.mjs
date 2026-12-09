@@ -21,17 +21,19 @@ export async function configurePush(database) {
   return rows[0].public_key;
 }
 
-export async function sendPush(database, audience, payload, sessionHash = null, roles = null) {
+export async function sendPush(database, audience, payload, sessionHash = null, roles = null, usernames = null) {
   const { rows } = await database.query(
     `SELECT endpoint, subscription, sound_enabled AS "soundEnabled",
        vibration_enabled AS "vibrationEnabled" FROM push_subscriptions
      WHERE audience=$1 AND ($2::text IS NULL OR session_hash=$2)
-       AND ($3::text[] IS NULL OR EXISTS (
+       AND (($3::text[] IS NULL AND $4::text[] IS NULL) OR EXISTS (
          SELECT 1 FROM staff_sessions JOIN staff USING (username)
          WHERE staff_sessions.token_hash = push_subscriptions.session_hash
-           AND staff.role = ANY($3::text[]) AND staff.enabled AND staff_sessions.expires_at > now()
+           AND (($3::text[] IS NOT NULL AND staff.role = ANY($3::text[]))
+             OR ($4::text[] IS NOT NULL AND staff.username = ANY($4::text[])))
+           AND staff.enabled AND staff_sessions.expires_at > now()
        ))`,
-    [audience, sessionHash, roles],
+    [audience, sessionHash, roles, usernames],
   );
   await Promise.allSettled(rows.map(async ({ endpoint, subscription, soundEnabled, vibrationEnabled }) => {
     const notification = {
@@ -57,8 +59,10 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
          ON staff_sessions.token_hash=push_mobile_tokens.session_hash
        JOIN staff USING (username)
        WHERE staff.enabled AND staff_sessions.expires_at>now()
-         AND ($1::text[] IS NULL OR staff.role=ANY($1::text[]))`,
-      [roles],
+         AND (($1::text[] IS NULL AND $2::text[] IS NULL)
+           OR ($1::text[] IS NOT NULL AND staff.role=ANY($1::text[]))
+           OR ($2::text[] IS NOT NULL AND staff.username=ANY($2::text[])))`,
+      [roles, usernames],
     );
     await sendFcm(database, mobile.rows, payload);
   }

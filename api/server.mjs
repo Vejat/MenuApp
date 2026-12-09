@@ -17,13 +17,13 @@ const listeners = new Set();
 const productCategories = ['Entradas', 'Platos principales', 'Acompañamientos', 'Bebidas sin alcohol', 'Cervezas', 'Vinos y cócteles', 'Postres'];
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
-function orderEvents(response, sessionHash, visitId, alerts = false, role = null) {
+function orderEvents(response, sessionHash, visitId, alerts = false, role = null, username = null) {
   if (response.destroyed) return;
   response.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'X-Accel-Buffering': 'no',
   });
-  const listener = { response, sessionHash, visitId, alerts, role };
+  const listener = { response, sessionHash, visitId, alerts, role, username };
   listeners.add(listener);
   const heartbeat = setInterval(() => response.write(': heartbeat\n\n'), 15000);
   response.on('close', () => {
@@ -63,7 +63,7 @@ async function notifyGuests(visitId, type, id, title, body, icon, vibration, tag
   }
 }
 
-function notifyStaff(type, { id, table, body }) {
+function notifyStaff(type, { id, table, body, visitId = null }) {
   const recipients = ({
     new_order: ['kitchen'],
     order_ready_for_pickup: ['waiter'],
@@ -78,8 +78,6 @@ function notifyStaff(type, { id, table, body }) {
     bill_reopened: ['admin', 'cashier'],
     staff_incident: ['admin'],
   })[type] ?? [];
-  publishEvent(JSON.stringify({ type, id, table, body }), listener =>
-    listener.alerts && !listener.visitId && recipients.includes(listener.role));
   const titles = {
     new_order: 'Nuevo pedido', bill_requested: 'Solicitud de pago',
     order_ready_for_pickup: 'Pedido listo para retirar',
@@ -93,40 +91,50 @@ function notifyStaff(type, { id, table, body }) {
     staff_incident: 'Incidencia importante',
   };
   const vibrations = {
-    new_order: [180, 90, 180],
-    order_ready_for_pickup: [140, 80, 140],
-    order_unready: [90, 70, 90],
-    kitchen_help: [150, 70, 150, 70, 260],
-    product_unavailable: [280, 100, 280],
-    waiter_called: [160, 90, 160],
-    bill_requested: [180, 90, 180],
+    bill_requested: [180, 90, 180], order_ready_for_pickup: [140, 80, 140],
+    order_unready: [90, 70, 90], kitchen_help: [150, 70, 150, 70, 260],
+    product_unavailable: [280, 100, 280], waiter_called: [160, 90, 160],
     payment_confirmed: [100, 70, 100, 70, 260],
     kitchen_help_acknowledged: [180, 80, 180],
     product_stockout_acknowledged: [130, 70, 130],
-    bill_reopened: [500, 100, 380],
-    staff_incident: [350, 100, 350, 100, 600],
+    bill_reopened: [500, 100, 380], staff_incident: [350, 100, 350, 100, 600],
   };
   const icons = {
-    new_order: 'new-order', order_ready_for_pickup: 'ready', order_unready: 'preparing',
-    bill_requested: 'bill', waiter_called: 'call', payment_confirmed: 'payment',
-    kitchen_help: 'kitchen-help', product_unavailable: 'stockout',
-    kitchen_help_acknowledged: 'help-ack', product_stockout_acknowledged: 'stockout-ack',
-    bill_reopened: 'bill-reopened',
+    new_order: 'new-order', order_ready_for_pickup: 'ready',
+    order_unready: 'preparing', bill_requested: 'bill', waiter_called: 'call',
+    payment_confirmed: 'payment', kitchen_help: 'kitchen-help',
+    product_unavailable: 'stockout',
+    kitchen_help_acknowledged: 'help-ack',
+    product_stockout_acknowledged: 'stockout-ack', bill_reopened: 'bill-reopened',
     staff_incident: 'notice',
   };
-  void sendPush(database, 'staff', {
-    title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
-    body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
-    type,
-    id,
-    table,
-    icon: `/icons/alerts/${icons[type] ?? 'notice'}.svg`,
-    vibration: vibrations[type] ?? [180, 100, 180],
-    url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
-    tag: `${type}-${id}`,
-  }, null, recipients);
+  void (async () => {
+    const waiterScoped = Boolean(visitId) && recipients.includes('waiter');
+    const targetRoles = waiterScoped
+      ? recipients.filter(role => role !== 'waiter')
+      : recipients;
+    const targetWaiters = waiterScoped
+      ? (await database.query(
+          `SELECT a.username FROM visit_staff_assignments a
+           JOIN staff s USING (username)
+           WHERE a.visit_id = $1 AND s.role = 'waiter' AND s.enabled`,
+          [visitId],
+        )).rows.map(row => row.username)
+      : [];
+    publishEvent(JSON.stringify({ type, id, table, body }), listener =>
+      listener.alerts && !listener.visitId &&
+      (targetRoles.includes(listener.role) || targetWaiters.includes(listener.username)));
+    await sendPush(database, 'staff', {
+      title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
+      body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
+      type, id, table,
+      icon: `/icons/alerts/${icons[type] ?? 'notice'}.svg`,
+      vibration: vibrations[type] ?? [180, 100, 180],
+      url: `/?personal=1&alert=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`,
+      tag: `${type}-${id}`,
+    }, null, targetRoles, targetWaiters);
+  })().catch(error => console.warn(`Staff alert delivery failed (${error.code ?? 'unknown'}).`));
 }
-
 async function readBody(request) {
   let size = 0;
   const chunks = [];
@@ -537,10 +545,11 @@ async function route(request, response) {
     const result = await guestAction(database, digest(bearer(request)), guestActionRoute[1], await readBody(request));
     notifyOrders(result.id);
     if (result.billRequested) notifyStaff('bill_requested', {
-      ...result, body: `${result.table} · El cliente pidió la cuenta.`,
+      ...result, visitId: result.id, body: `${result.table} · El cliente pidió la cuenta.`,
     });
     if (result.callId != null) notifyStaff('waiter_called', {
-      id: result.callId, table: result.table, body: `${result.table} · El cliente necesita asistencia.`,
+      id: result.callId, table: result.table, visitId: result.id,
+      body: `${result.table} · El cliente necesita asistencia.`,
     });
     return {};
   }
@@ -775,8 +784,8 @@ async function route(request, response) {
     return { id: result.id };
   }
   if (method === 'GET' && path === '/staff/alerts/events') {
-    const { role } = await staffAccount(request);
-    return orderEvents(response, digest(bearer(request)), undefined, true, role);
+    const { role, username } = await staffAccount(request);
+    return orderEvents(response, digest(bearer(request)), undefined, true, role, username);
   }
   if (method === 'GET' && (path === '/staff/kitchen/queue' || path === '/staff/kitchen/queue/events')) {
     const { role } = await staffAccount(request);
@@ -791,13 +800,22 @@ async function route(request, response) {
     return { products: rows };
   }
   if (method === 'GET' && (path === '/staff/kitchen/help' || path === '/staff/kitchen/help/events')) {
-    const { role } = await staffAccount(request);
+    const { role, username } = await staffAccount(request);
     if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo garzón o administración puede revisar avisos de cocina.');
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)), undefined, false, role);
     const { rows } = await database.query(
       `SELECT id, reason, details, order_id AS "orderId", table_label AS "table",
         requested_at AS "requestedAt", attended_at AS "attendedAt"
-       FROM kitchen_calls WHERE resolved_at IS NULL ORDER BY requested_at ASC, id ASC`,
+       FROM kitchen_calls
+       WHERE resolved_at IS NULL AND (
+         $1::text IS NULL OR order_id IS NULL OR EXISTS (
+           SELECT 1 FROM orders o
+           JOIN visit_staff_assignments a ON a.visit_id = o.visit_id
+           WHERE o.id = kitchen_calls.order_id AND a.username = $1
+         )
+       )
+       ORDER BY requested_at ASC, id ASC`,
+      [role === 'waiter' ? username : null],
     );
     return { calls: rows };
   }
@@ -874,6 +892,7 @@ async function route(request, response) {
     notifyStaff('kitchen_help', {
       id: call.id,
       table: call.table ?? 'Cocina',
+      visitId: call.visitId,
       body: `${reasonLabels[call.reason]}${call.orderId ? ` · Pedido #${call.orderId}` : ''}${call.details ? ` · ${call.details}` : ''}`,
     });
     notifyOrders(null);
@@ -969,6 +988,7 @@ async function route(request, response) {
       notifyStaff('order_ready_for_pickup', {
         id: result.id,
         table: result.table,
+        visitId: result.visitId,
         body: `${result.table} · Pedido #${result.id} está listo para retirar.`,
       });
     }
@@ -989,6 +1009,7 @@ async function route(request, response) {
     notifyStaff('order_unready', {
       id: result.id,
       table: result.table,
+      visitId: result.visitId,
       body: `${result.table} · Pedido #${result.id} volvió a preparación.`,
     });
     return {};
@@ -1021,7 +1042,7 @@ async function route(request, response) {
     }
   }
   if (method === 'GET' && (path === '/staff/tables' || path === '/staff/tables/events')) {
-    const { role } = await staffAccount(request);
+    const { role, username } = await staffAccount(request);
     if (path.endsWith('/events')) return orderEvents(response, digest(bearer(request)));
     if (role === 'kitchen') return { role, tables: [] };
     const { rows } = await database.query(
@@ -1052,12 +1073,19 @@ async function route(request, response) {
     const { rows: pending } = await database.query(
       `SELECT
          (SELECT COUNT(*) FROM kitchen_calls
-          WHERE resolved_at IS NULL AND attended_at IS NULL)::integer AS "kitchenHelp",
+          WHERE resolved_at IS NULL AND attended_at IS NULL
+            AND ($1::text IS NULL OR order_id IS NULL OR EXISTS (
+              SELECT 1 FROM orders o
+              JOIN visit_staff_assignments a ON a.visit_id = o.visit_id
+              WHERE o.id = kitchen_calls.order_id AND a.username = $1
+            )))::integer AS "kitchenHelp",
          (SELECT COUNT(*) FROM kitchen_stockouts
           WHERE resolved_at IS NULL AND acknowledged_at IS NULL)::integer AS stockouts`,
+      [role === 'waiter' ? username : null],
     );
     return {
       role,
+      username,
       pendingAlerts: pending[0],
       tables: rows.map(({ qr_token, table_token, ...table }) => ({
         ...table,

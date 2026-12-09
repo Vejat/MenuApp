@@ -39,6 +39,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   int pendingKitchenHelpCount = 0;
   int pendingStockoutCount = 0;
   String? role;
+  String? staffUsername;
   String loginProfile = 'waiter';
   String? error;
   bool busy = false;
@@ -130,6 +131,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
   }
 
   void applyTableData(Map<String, dynamic> data) {
+    role = data['role'] as String? ?? role;
+    staffUsername = data['username'] as String?;
     tables = _orderedTables(
       (data['tables'] as List).cast<Map<String, dynamic>>(),
     );
@@ -275,6 +278,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     orderAlerts.stop();
     api.session = null;
     role = null;
+    staffUsername = null;
     tables = [];
     showTables = false;
     await storage.delete(key: sessionKey);
@@ -495,6 +499,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
 
   List<Map<String, dynamic>> _orderedTables(List<Map<String, dynamic>> rows) {
     int priority(Map<String, dynamic> table) {
+      if (role == 'waiter' &&
+          table['status'] != null &&
+          table['assignedWaiter'] != staffUsername) {
+        return 3;
+      }
       if ((table['callCount'] as num? ?? 0) > 0) return 0;
       if ((table['readyCount'] as num? ?? 0) > 0) return 1;
       if (table['status'] == 'bill_requested') return 2;
@@ -510,17 +519,25 @@ class _RestaurantPageState extends State<RestaurantPage> {
     });
   }
 
-  int get billCount =>
-      tables.where((table) => table['status'] == 'bill_requested').length;
-  int get readyOrderCount => tables.fold<int>(
+  int get billCount => _tablesForWaiter
+      .where((table) => table['status'] == 'bill_requested')
+      .length;
+  List<Map<String, dynamic>> get _tablesForWaiter => role == 'waiter'
+      ? staffUsername == null
+            ? const []
+            : tables
+                  .where((table) => table['assignedWaiter'] == staffUsername)
+                  .toList()
+      : tables;
+  int get readyOrderCount => _tablesForWaiter.fold<int>(
     0,
     (sum, table) => sum + ((table['readyCount'] as num?)?.toInt() ?? 0),
   );
-  int get inProgressOrderCount => tables.fold<int>(
+  int get inProgressOrderCount => _tablesForWaiter.fold<int>(
     0,
     (sum, table) => sum + ((table['inProgressCount'] as num?)?.toInt() ?? 0),
   );
-  int get waiterCallCount => tables.fold<int>(
+  int get waiterCallCount => _tablesForWaiter.fold<int>(
     0,
     (sum, table) => sum + ((table['callCount'] as num?)?.toInt() ?? 0),
   );
@@ -538,8 +555,16 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final fixedUrl = table['tableQrUrl'] as String?;
     final url = fixedUrl ?? table['qrUrl'] as String?;
     final status = table['status'] as String?;
-    final ready = (table['readyCount'] as num? ?? 0).toInt();
-    final calls = (table['callCount'] as num? ?? 0).toInt();
+    final outsideWaiterAssignment =
+        role == 'waiter' &&
+        status != null &&
+        table['assignedWaiter'] != staffUsername;
+    final ready = outsideWaiterAssignment
+        ? 0
+        : (table['readyCount'] as num? ?? 0).toInt();
+    final calls = outsideWaiterAssignment
+        ? 0
+        : (table['callCount'] as num? ?? 0).toInt();
     final colors = Theme.of(context).colorScheme;
     final (state, accent) = calls > 0
         ? (
@@ -553,14 +578,17 @@ class _RestaurantPageState extends State<RestaurantPage> {
           )
         : switch (status) {
             'open' => ('Ocupada', colors.occupied),
-            'bill_requested' => ('Pide la cuenta', colors.warning),
+            'bill_requested' =>
+              outsideWaiterAssignment
+                  ? ('Ocupada', colors.occupied)
+                  : ('Pide la cuenta', colors.warning),
             'paid' => ('Pagada', colors.success),
             _ => ('Libre', colors.onSurfaceVariant),
           };
     return Card(
       color: calls > 0
           ? colors.errorContainer
-          : ready > 0 || status == 'bill_requested'
+          : ready > 0 || status == 'bill_requested' && !outsideWaiterAssignment
           ? colors.primaryContainer
           : null,
       child: Column(

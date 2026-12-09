@@ -463,6 +463,8 @@ class _OrdersPageState extends State<OrdersPage> {
           padding: const EdgeInsets.all(16),
           children: [
             if (widget.embedded) SectionHeading(title),
+            if (widget.staff && widget.account)
+              _AccountQueueSummary(visits: visibleVisits),
             if (widget.account && summary != null && summary['orderCount'] != 0)
               VisitCheckout(
                 key: ValueKey(summary['id']),
@@ -559,7 +561,34 @@ class _OrdersPageState extends State<OrdersPage> {
     final method = paymentMethods[visit['method']];
     return Card(
       key: PageStorageKey(visit['id']),
+      color: Color.alphaBlend(
+        color.withValues(
+          alpha: visit['status'] == 'bill_requested' ? .07 : .025,
+        ),
+        colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: color.withValues(
+            alpha: visit['status'] == 'bill_requested' ? .55 : .3,
+          ),
+          width: visit['status'] == 'bill_requested' ? 1.5 : 1,
+        ),
+      ),
       child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+        leading: CircleAvatar(
+          backgroundColor: color.withValues(alpha: .14),
+          foregroundColor: color,
+          child: Icon(
+            visit['status'] == 'paid'
+                ? Icons.task_alt_outlined
+                : visit['status'] == 'bill_requested'
+                ? Icons.receipt_long_outlined
+                : Icons.table_restaurant_outlined,
+          ),
+        ),
         title: Row(
           children: [
             Expanded(child: Text(visit['label'] as String)),
@@ -805,30 +834,10 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
         final bills = visits
             .where((visit) => visit['status'] == 'bill_requested')
             .toList();
-        final pendingCount = ready.length + calls.length + bills.length;
         return ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Card(
-              color: pendingCount > 0
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : null,
-              child: ListTile(
-                leading: Icon(
-                  pendingCount > 0
-                      ? Icons.notifications_active_outlined
-                      : Icons.task_alt_outlined,
-                ),
-                title: Text(
-                  pendingCount == 0
-                      ? 'Todo atendido'
-                      : '$pendingCount ${pendingCount == 1 ? 'pendiente' : 'pendientes'}',
-                ),
-                subtitle: const Text(
-                  'Los avisos permanecen aquí hasta que se entreguen o atiendan.',
-                ),
-              ),
-            ),
+            _serviceOverview(ready.length, calls.length, bills.length),
             SectionHeading('Pedidos listos para llevar · ${ready.length}'),
             if (ready.isEmpty)
               const Card(
@@ -868,15 +877,99 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
     ),
   );
 
+  Widget _serviceOverview(int ready, int calls, int bills) {
+    final colors = Theme.of(context).colorScheme;
+    final pending = ready + calls + bills;
+    return Card(
+      color: Color.alphaBlend(
+        (pending > 0 ? colors.primary : colors.success).withValues(alpha: .08),
+        colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: (pending > 0 ? colors.primary : colors.success).withValues(
+            alpha: .38,
+          ),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor:
+                      (pending > 0 ? colors.primary : colors.success)
+                          .withValues(alpha: .14),
+                  foregroundColor: pending > 0
+                      ? colors.primary
+                      : colors.success,
+                  child: Icon(
+                    pending > 0
+                        ? Icons.notifications_active_outlined
+                        : Icons.task_alt_outlined,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    pending == 0 ? 'Todo atendido' : 'Pendiente por atender',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Text(
+                  '$pending',
+                  style: Theme.of(context).textTheme.headlineMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _ServiceMiniMetric(
+                  icon: Icons.room_service_outlined,
+                  label: 'Listos',
+                  value: ready,
+                ),
+                _ServiceMiniMetric(
+                  icon: Icons.notifications_none_outlined,
+                  label: 'Llamadas',
+                  value: calls,
+                ),
+                _ServiceMiniMetric(
+                  icon: Icons.receipt_long_outlined,
+                  label: 'Cuentas',
+                  value: bills,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _readyCard(Map<String, dynamic> order) {
     final id = order['id'] as int;
     final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
     final colors = Theme.of(context).colorScheme;
     return Card(
-      color: colors.primaryContainer.withValues(alpha: .45),
+      color: Color.alphaBlend(
+        colors.success.withValues(alpha: .08),
+        colors.surface,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.primary, width: 2),
+        side: BorderSide(
+          color: colors.success.withValues(alpha: .55),
+          width: 1.5,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -885,7 +978,7 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
           children: [
             Row(
               children: [
-                Icon(Icons.room_service_outlined, color: colors.primary),
+                Icon(Icons.room_service_outlined, color: colors.success),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -893,7 +986,7 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                const StatusLabel('LISTO', color: Colors.green),
+                StatusLabel('LISTO', color: colors.success),
               ],
             ),
             const SizedBox(height: 8),
@@ -906,18 +999,18 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: colors.primaryContainer,
+                  color: colors.success.withValues(alpha: .14),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.room_service_outlined, color: colors.primary),
+                    Icon(Icons.room_service_outlined, color: colors.success),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'ENTREGA A · ${order['assignedWaiter']}',
                         style: TextStyle(
-                          color: colors.onPrimaryContainer,
+                          color: colors.success,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -936,6 +1029,102 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
               label: Text(
                 busyOrders.contains(id) ? 'Actualizando…' : 'Marcar entregado',
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServiceMiniMetric extends StatelessWidget {
+  const _ServiceMiniMetric({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: colors.onSurfaceVariant),
+          const SizedBox(width: 7),
+          Text('$value', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(width: 5),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountQueueSummary extends StatelessWidget {
+  const _AccountQueueSummary({required this.visits});
+  final List<Map<String, dynamic>> visits;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final requested = visits
+        .where((visit) => visit['status'] == 'bill_requested')
+        .toList();
+    final amount = requested.fold<int>(
+      0,
+      (sum, visit) => sum + (visit['total'] as num).toInt(),
+    );
+    return Card(
+      color: Color.alphaBlend(
+        colors.warning.withValues(alpha: .08),
+        colors.surface,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colors.warning.withValues(alpha: .38)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: colors.warning.withValues(alpha: .14),
+              foregroundColor: colors.warning,
+              child: const Icon(Icons.account_balance_wallet_outlined),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Cuentas solicitadas',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${requested.length} mesas · ${visits.length} cuentas en lista',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              clp(amount),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: colors.price, fontWeight: FontWeight.w800),
             ),
           ],
         ),

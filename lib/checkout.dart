@@ -160,6 +160,10 @@ class _VisitCheckoutState extends State<VisitCheckout> {
           warning.withValues(alpha: .14),
           Theme.of(context).colorScheme.surface,
         ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: warning.withValues(alpha: .5)),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -234,6 +238,15 @@ class _VisitCheckoutState extends State<VisitCheckout> {
           )
         : null;
     return Card(
+      color: widget.staff && widget.showSummary
+          ? Color.alphaBlend(accent.withValues(alpha: .045), colors.surface)
+          : null,
+      shape: widget.staff && widget.showSummary
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(color: accent.withValues(alpha: .35)),
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

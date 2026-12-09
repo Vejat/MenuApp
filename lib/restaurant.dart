@@ -930,35 +930,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _ => 'Panel de garzón',
               }),
               if (role == 'admin') ...[
-                PanelActionCard(
-                  icon: Icons.notification_important_outlined,
-                  title: 'Resolver incidencias',
-                  subtitle: 'Abrir los reportes pendientes del personal',
-                  count: pendingIncidentCount,
-                  highlightCount: true,
-                  onTap: () => _openAdminShortcut(
-                    ShiftPage(api: api, initialTabIndex: 2),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Revisar productos agotados',
-                  subtitle: 'Abrir la carta y volver a habilitar los productos',
-                  count: pendingStockoutCount,
-                  highlightCount: true,
-                  onTap: () => _openAdminShortcut(
-                    ProductsPage(api: api, onlyUnavailable: true),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.support_agent,
-                  title: 'Atender solicitudes de cocina',
-                  subtitle: 'Revisar los avisos que requieren apoyo del salón',
-                  count: pendingKitchenHelpCount,
-                  highlightCount: true,
-                  onTap: () =>
-                      _openAdminShortcut(KitchenRequestsPage(api: api)),
-                ),
                 LayoutBuilder(
                   builder: (context, constraints) => Wrap(
                     spacing: 12,
@@ -993,6 +964,35 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         ),
                     ],
                   ),
+                ),
+                PanelActionCard(
+                  icon: Icons.notification_important_outlined,
+                  title: 'Resolver incidencias',
+                  subtitle: 'Abrir los reportes pendientes del personal',
+                  count: pendingIncidentCount,
+                  highlightCount: true,
+                  onTap: () => _openAdminShortcut(
+                    ShiftPage(api: api, initialTabIndex: 2),
+                  ),
+                ),
+                PanelActionCard(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Revisar productos agotados',
+                  subtitle: 'Abrir la carta y volver a habilitar los productos',
+                  count: pendingStockoutCount,
+                  highlightCount: true,
+                  onTap: () => _openAdminShortcut(
+                    ProductsPage(api: api, onlyUnavailable: true),
+                  ),
+                ),
+                PanelActionCard(
+                  icon: Icons.support_agent,
+                  title: 'Atender solicitudes de cocina',
+                  subtitle: 'Revisar los avisos que requieren apoyo del salón',
+                  count: pendingKitchenHelpCount,
+                  highlightCount: true,
+                  onTap: () =>
+                      _openAdminShortcut(KitchenRequestsPage(api: api)),
                 ),
               ] else if (role == 'waiter') ...[
                 PanelActionCard(

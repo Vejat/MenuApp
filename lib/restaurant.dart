@@ -694,80 +694,105 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 ],
               )
             else ...[
-              if (url != null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => showQr(label, url, fixed: fixedUrl != null),
-                    icon: const Icon(Icons.qr_code_2),
-                    label: const Text('Ver QR'),
-                  ),
-                ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 42),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        textStyle: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      onPressed: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => OrdersPage(
-                            api: api,
-                            staff: true,
-                            table: label,
-                            visitId: table['visitId'] as String?,
-                            role: role,
-                          ),
-                        ),
-                      ),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                      label: const Text('Ver pedidos', maxLines: 1),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final stacked = constraints.maxWidth < 390;
+                  Widget actionContent(IconData icon, String text) => stacked
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 16),
+                            const SizedBox(height: 2),
+                            Text(text, maxLines: 1),
+                          ],
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 16),
+                            const SizedBox(width: 4),
+                            Flexible(child: Text(text, maxLines: 1)),
+                          ],
+                        );
+                  final style = ButtonStyle(
+                    minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+                    visualDensity: VisualDensity.compact,
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                     ),
-                  ),
-                  if (role == 'waiter' &&
-                      !outsideWaiterAssignment &&
-                      status == 'open' &&
-                      table['visitId'] is String) ...[
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(0, 42),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          textStyle: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                    textStyle: WidgetStatePropertyAll(
+                      TextStyle(
+                        fontSize: stacked ? 10 : 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+
+                  return Row(
+                    children: [
+                      if (url != null) ...[
+                        Expanded(
+                          child: OutlinedButton(
+                            style: style,
+                            onPressed: busy
+                                ? null
+                                : () => showQr(
+                                    label,
+                                    url,
+                                    fixed: fixedUrl != null,
+                                  ),
+                            child: actionContent(Icons.qr_code_2, 'Ver QR'),
                           ),
                         ),
-                        onPressed: () => Navigator.of(context).push<bool>(
-                          MaterialPageRoute(
-                            builder: (_) => StaffOrderPage(
-                              api: api,
-                              visitId: table['visitId'] as String,
-                              table: label,
+                        const SizedBox(width: 4),
+                      ],
+                      Expanded(
+                        child: TextButton(
+                          style: style,
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => OrdersPage(
+                                api: api,
+                                staff: true,
+                                table: label,
+                                visitId: table['visitId'] as String?,
+                                role: role,
+                              ),
+                            ),
+                          ),
+                          child: actionContent(
+                            Icons.receipt_long_outlined,
+                            'Ver pedidos',
+                          ),
+                        ),
+                      ),
+                      if (role == 'waiter' &&
+                          !outsideWaiterAssignment &&
+                          status == 'open' &&
+                          table['visitId'] is String) ...[
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: FilledButton.tonal(
+                            style: style,
+                            onPressed: () => Navigator.of(context).push<bool>(
+                              MaterialPageRoute(
+                                builder: (_) => StaffOrderPage(
+                                  api: api,
+                                  visitId: table['visitId'] as String,
+                                  table: label,
+                                ),
+                              ),
+                            ),
+                            child: actionContent(
+                              Icons.add_shopping_cart_outlined,
+                              'Tomar pedido',
                             ),
                           ),
                         ),
-                        icon: const Icon(
-                          Icons.add_shopping_cart_outlined,
-                          size: 18,
-                        ),
-                        label: const Text('Tomar pedido', maxLines: 1),
-                      ),
-                    ),
-                  ],
-                ],
+                      ],
+                    ],
+                  );
+                },
               ),
             ],
           ],

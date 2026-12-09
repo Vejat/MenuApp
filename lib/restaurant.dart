@@ -857,21 +857,30 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ] else if (role == 'cashier') ...[
-                _accountsCard(),
-                const SectionHeading('Caja'),
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.history),
-                    title: const Text('Historial de boletas'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => PaymentHistoryPage(api: api),
-                      ),
+                const SectionHeading(
+                  'Panel de caja',
+                  description: 'Accede a las tareas de caja o revisa el rendimiento del local.',
+                ),
+                _CashierAreaCard(
+                  icon: Icons.point_of_sale_outlined,
+                  title: 'Caja',
+                  subtitle: 'Cuentas y boletas pagadas',
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => CashierPanelPage(api: api),
                     ),
                   ),
                 ),
-                CashierStatisticsMenu(api: api),
+                _CashierAreaCard(
+                  icon: Icons.query_stats,
+                  title: 'Estadísticas',
+                  subtitle: 'Ventas, servicio y operación del restaurante',
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => CashierStatisticsPage(api: api),
+                    ),
+                  ),
+                ),
               ] else if (role == 'kitchen') ...[
                 Card(
                   child: ListTile(
@@ -1029,4 +1038,118 @@ class _TileIcon extends StatelessWidget {
       child: Icon(icon, color: colors.onPrimaryContainer, size: 22),
     );
   }
+}
+
+class _CashierAreaCard extends StatelessWidget {
+  const _CashierAreaCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(icon, color: colors.onPrimaryContainer, size: 28),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: colors.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class CashierPanelPage extends StatelessWidget {
+  const CashierPanelPage({super.key, required this.api});
+  final Api api;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Caja')),
+    body: SafeArea(
+      child: ScreenColumn(
+        width: 600,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const SectionHeading(
+              'Caja',
+              description: 'Gestiona las cuentas abiertas y consulta las boletas pagadas.',
+            ),
+            Card(
+              child: ListTile(
+                leading: const _TileIcon(Icons.account_balance_wallet_outlined),
+                title: const Text('Cuentas'),
+                subtitle: const Text('Revisar y cobrar cuentas abiertas'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => OrdersPage(
+                      api: api,
+                      staff: true,
+                      account: true,
+                      role: 'cashier',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: const _TileIcon(Icons.receipt_long_outlined),
+                title: const Text('Historial de boletas'),
+                subtitle: const Text('Pagos registrados'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => PaymentHistoryPage(api: api),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

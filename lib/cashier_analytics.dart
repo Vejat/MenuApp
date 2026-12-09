@@ -55,34 +55,97 @@ class CashierStatisticsMenu extends StatelessWidget {
     ),
     (
       CashierReport.usage,
-      'Uso de la aplicación',
+      'Canal de pedido',
       'Pedidos ingresados por clientes y personal',
       Icons.phone_iphone,
     ),
   ];
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const SectionHeading('Estadísticas'),
-      _CashierPeriodSnapshot(api: api),
-      for (final report in _reports)
-        Card(
-          child: ListTile(
-            leading: Icon(report.$4),
-            title: Text(report.$2),
-            subtitle: Text(report.$3),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) =>
-                    CashierAnalyticsPage(api: api, report: report.$1),
-              ),
-            ),
-          ),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeading(
+          'Estadísticas',
+          description:
+              'Indicadores del local para decidir qué revisar y dónde actuar.',
         ),
-    ],
+        _CashierPeriodSnapshot(api: api),
+        const _ReportGroupLabel('VENTAS Y DEMANDA'),
+        for (final report in [_reports[0], _reports[1], _reports[4]])
+          _reportCard(context, report, colors),
+        const _ReportGroupLabel('OPERACIÓN Y SERVICIO'),
+        for (final report in [_reports[2], _reports[3]])
+          _reportCard(context, report, colors),
+        const _ReportGroupLabel('CONTEXTO DIGITAL'),
+        _reportCard(context, _reports[5], colors, secondary: true),
+      ],
+    );
+  }
+
+  Widget _reportCard(
+    BuildContext context,
+    (CashierReport, String, String, IconData) report,
+    ColorScheme colors, {
+    bool secondary = false,
+  }) => Card(
+    color: secondary ? colors.surfaceContainerLow : null,
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: CircleAvatar(
+        backgroundColor: colors.primaryContainer,
+        foregroundColor: colors.onPrimaryContainer,
+        child: Icon(report.$4),
+      ),
+      title: Text(report.$2),
+      subtitle: Text(report.$3),
+      trailing: Icon(
+        Icons.arrow_forward_ios,
+        size: 16,
+        color: colors.onSurfaceVariant,
+      ),
+      onTap: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => CashierAnalyticsPage(api: api, report: report.$1),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ReportGroupLabel extends StatelessWidget {
+  const _ReportGroupLabel(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+    child: Text(
+      label,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.primary,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 1.1,
+      ),
+    ),
+  );
+}
+
+class CashierStatisticsPage extends StatelessWidget {
+  const CashierStatisticsPage({super.key, required this.api});
+  final Api api;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Estadísticas')),
+    body: SafeArea(
+      child: ScreenColumn(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [CashierStatisticsMenu(api: api)],
+        ),
+      ),
+    ),
   );
 }
 
@@ -228,7 +291,7 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
     CashierReport.kitchen => 'Cocina y tiempos',
     CashierReport.service => 'Servicio',
     CashierReport.catalog => 'Productos',
-    CashierReport.usage => 'Uso de la aplicación',
+    CashierReport.usage => 'Canal de pedido',
   };
 
   @override
@@ -403,17 +466,15 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         label: 'Promedio desde ingreso hasta listo',
         value: _duration((kitchen['avgTotalSeconds'] as num).toDouble()),
       ),
-      _MetricCard(
-        label: 'Desde que entra hasta que cocina inicia',
-        value: _duration((kitchen['avgWaitSeconds'] as num).toDouble()),
-      ),
-      _MetricCard(
-        label: 'Desde preparación hasta listo',
-        value: _duration((kitchen['avgPreparationSeconds'] as num).toDouble()),
-      ),
-      _MetricCard(
-        label: 'Desde listo hasta entrega en mesa',
-        value: _duration((kitchen['avgDeliverySeconds'] as num).toDouble()),
+      _TimingBreakdown(
+        values: [
+          (
+            'Espera antes de iniciar',
+            (kitchen['avgWaitSeconds'] as num).toDouble(),
+          ),
+          ('Preparación', (kitchen['avgPreparationSeconds'] as num).toDouble()),
+          ('Entrega a mesa', (kitchen['avgDeliverySeconds'] as num).toDouble()),
+        ],
       ),
       _MetricCard(
         label: 'Avisos de productos agotados',
@@ -503,6 +564,7 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
     final total = (usage['totalOrders'] as num).toInt();
     final guestPercent = total == 0 ? 0 : (guests * 100 / total).round();
     return [
+      _ChannelSplit(guestPercent: guestPercent, guests: guests, staff: staff),
       _MetricCard(
         label: 'Pedidos enviados desde teléfonos de clientes',
         value: '$guests ($guestPercent%)',
@@ -521,17 +583,182 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
   }
 }
 
+class _TimingBreakdown extends StatelessWidget {
+  const _TimingBreakdown({required this.values});
+  final List<(String, double)> values;
+  @override
+  Widget build(BuildContext context) {
+    final maximum = values.fold<double>(
+      1,
+      (max, item) => math.max(max, item.$2),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '¿Dónde se va el tiempo?',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 14),
+            for (final item in values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(item.$1)),
+                        Text(
+                          _duration(item.$2),
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: item.$2 <= 0 ? 0 : item.$2 / maximum,
+                        minHeight: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Text(
+              'Promedios del periodo; orientan el flujo y no evalúan a personas.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServiceLoad extends StatelessWidget {
+  const _ServiceLoad({required this.attended, required this.pending});
+  final int attended;
+  final int pending;
+  @override
+  Widget build(BuildContext context) {
+    final total = attended + pending;
+    final fraction = total == 0 ? 0.0 : attended / total;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Estado de los llamados',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(value: fraction, minHeight: 10),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: Text('$attended atendidos')),
+                Text('$pending pendientes'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelSplit extends StatelessWidget {
+  const _ChannelSplit({
+    required this.guestPercent,
+    required this.guests,
+    required this.staff,
+  });
+  final int guestPercent;
+  final int guests;
+  final int staff;
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Origen de los pedidos',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: guestPercent / 100,
+              minHeight: 12,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: Text('Clientes · $guests')),
+              Text('Personal · $staff'),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _MetricCard extends StatelessWidget {
   const _MetricCard({required this.label, required this.value});
   final String label;
   final String value;
   @override
-  Widget build(BuildContext context) => Card(
-    child: ListTile(
-      title: Text(label),
-      trailing: Text(value, style: Theme.of(context).textTheme.titleMedium),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 4,
+              height: 42,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: colors.primary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ComparisonCard extends StatelessWidget {

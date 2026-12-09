@@ -870,17 +870,6 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                 visit: visit,
                 staff: true,
                 role: 'waiter',
-                allowPayment: false,
-                onOpenAccounts: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => OrdersPage(
-                      api: widget.api,
-                      staff: true,
-                      account: true,
-                      role: widget.role,
-                    ),
-                  ),
-                ),
               ),
           ],
         );

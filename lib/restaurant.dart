@@ -659,8 +659,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     icon: Icons.account_balance_wallet_outlined,
     title: 'Cuentas',
     subtitle:
-        '$billCount ${billCount == 1 ? 'mesa solicita' : 'mesas solicitan'} la cuenta',
-    count: billCount,
+        '$billCount ${billCount == 1 ? 'cuenta solicitada' : 'cuentas solicitadas'}',
     onTap: () => Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) =>
@@ -785,16 +784,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   icon: Icons.table_restaurant_outlined,
                   title: 'Mesas',
                   subtitle:
-                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length} · $readyOrderCount pedidos listos · $waiterCallCount llamadas',
-                  count: readyOrderCount + waiterCallCount,
+                      '${tables.where((table) => table['status'] != null).length} de ${tables.length} mesas ocupadas',
                   onTap: busy ? null : startTables,
                 ),
-                _alertEntry(
+                PanelActionCard(
                   icon: Icons.support_agent,
                   title: 'Solicitudes de cocina',
-                  subtitle:
-                      '$pendingKitchenHelpCount solicitudes de apoyo · $pendingStockoutCount productos por informar',
-                  count: kitchenAlertCount,
+                  subtitle: '$kitchenAlertCount pendientes',
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => KitchenRequestsPage(api: api),
@@ -802,12 +798,10 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
                 _accountsCard(),
-                _alertEntry(
+                PanelActionCard(
                   icon: Icons.notifications_active_outlined,
                   title: 'Servicio',
-                  subtitle:
-                      '$readyOrderCount pedidos listos · $waiterCallCount llamadas · $billCount cuentas',
-                  count: serviceAlertCount,
+                  subtitle: '$serviceAlertCount pendientes',
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => ServiceQueuePage(api: api, role: role!),

@@ -342,13 +342,37 @@ class _RestaurantPageState extends State<RestaurantPage> {
     required String subtitle,
     required IconData icon,
     required VoidCallback onTap,
-  }) => PanelActionCard(
-    icon: icon,
-    title: title,
-    subtitle: subtitle,
-    onTap: onTap,
+  }) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 132,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _TileIcon(icon),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
-
   Widget _adminAction({
     required String title,
     required String subtitle,

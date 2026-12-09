@@ -15,6 +15,17 @@ class _ShiftPageState extends State<ShiftPage> {
 
   void reload() => setState(() => data = widget.api.request('/staff/shift'));
 
+  Future<void> resolveIncident(int id) async {
+    try {
+      await widget.api.request('/staff/incidents/$id/resolve', body: {});
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+    }
+  }
+
   String time(BuildContext context, Object? value) {
     if (value is! String) return '—';
     final local = DateTime.parse(value).toLocal();
@@ -344,17 +355,32 @@ class _ShiftPageState extends State<ShiftPage> {
             ),
           ),
         for (final note in notes)
-          Card(
-            child: ListTile(
-              leading: Icon(
-                Icons.error_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: Text(note['details'] as String),
-              subtitle: Text(
-                '${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
-              ),
-            ),
+          Builder(
+            builder: (context) {
+              final resolved = note['resolvedAt'] != null;
+              return Card(
+                child: ListTile(
+                  leading: Icon(
+                    resolved ? Icons.check_circle_outline : Icons.error_outline,
+                    color: resolved
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                  title: Text(note['details'] as String),
+                  subtitle: Text(
+                    '${resolved ? 'RESUELTA · ${note['resolvedBy']}' : 'PENDIENTE'} · ${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
+                  ),
+                  trailing: resolved
+                      ? null
+                      : IconButton(
+                          tooltip: 'Marcar como resuelta',
+                          icon: const Icon(Icons.check),
+                          onPressed: () =>
+                              resolveIncident((note['id'] as num).toInt()),
+                        ),
+                ),
+              );
+            },
           ),
       ],
     );

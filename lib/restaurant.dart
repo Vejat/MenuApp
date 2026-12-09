@@ -193,7 +193,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
   void showStaffAlert(Map<String, dynamic> alert) {
     final type = alert['type'] as String?;
     if (!mounted ||
-        (role != 'waiter' && !(role == 'admin' && type == 'staff_incident'))) {
+        (role != 'waiter' &&
+            !(role == 'admin' &&
+                [
+                  'staff_incident',
+                  'product_unavailable',
+                  'kitchen_help',
+                ].contains(type)))) {
       return;
     }
     final table = alert['table'] as String? ?? 'Restaurante';

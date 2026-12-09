@@ -70,6 +70,8 @@ CREATE TABLE IF NOT EXISTS staff_shift_notes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS staff_shift_notes_date ON staff_shift_notes (shift_date, created_at DESC);
+ALTER TABLE staff_shift_notes ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+ALTER TABLE staff_shift_notes ADD COLUMN IF NOT EXISTS resolved_by text REFERENCES staff;
 CREATE TABLE IF NOT EXISTS staff_shifts (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   username text NOT NULL REFERENCES staff,

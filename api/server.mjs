@@ -71,7 +71,7 @@ function notifyStaff(type, { id, table, body, visitId = null }) {
     bill_requested: ['admin', 'cashier', 'waiter'],
     waiter_called: ['admin', 'waiter'],
     payment_confirmed: ['admin', 'cashier'],
-    kitchen_help: ['waiter'],
+    kitchen_help: ['admin', 'waiter'],
     product_unavailable: ['admin', 'waiter'],
     kitchen_help_acknowledged: ['kitchen'],
     product_stockout_acknowledged: ['kitchen'],
@@ -326,7 +326,8 @@ async function route(request, response) {
          ORDER BY CASE s.role WHEN 'waiter' THEN 0 ELSE 1 END, s.username`,
       ),
       database.query(
-        `SELECT n.id, n.username, s.role, n.kind, n.details, n.created_at AS "createdAt"
+        `SELECT n.id, n.username, s.role, n.kind, n.details, n.created_at AS "createdAt",
+          n.resolved_at AS "resolvedAt", n.resolved_by AS "resolvedBy"
          FROM staff_shift_notes n JOIN staff s USING (username)
          WHERE n.kind='incident' AND n.created_at >= ${dayStart}
          ORDER BY n.created_at DESC, n.username ASC LIMIT 300`,
@@ -359,12 +360,25 @@ async function route(request, response) {
     const { role } = await staffAccount(request);
     if (role !== 'admin') throw new ApiError(403, 'Solo administración puede revisar incidencias.');
     const { rows } = await database.query(
-      `SELECT n.id, n.username, s.role, n.details, n.created_at AS "createdAt"
+      `SELECT n.id, n.username, s.role, n.details, n.created_at AS "createdAt",
+        n.resolved_at AS "resolvedAt", n.resolved_by AS "resolvedBy"
        FROM staff_shift_notes n JOIN staff s USING (username)
        WHERE n.id=$1 AND n.kind='incident'`, [incidentRoute[1]],
     );
     if (!rows.length) throw new ApiError(404, 'Esta incidencia ya no está disponible.');
     return { incident: rows[0] };
+  }
+  const incidentResolution = /^\/staff\/incidents\/([1-9][0-9]{0,17})\/resolve$/.exec(path);
+  if (method === 'POST' && incidentResolution) {
+    const { username, role } = await staffAccount(request);
+    if (role !== 'admin') throw new ApiError(403, 'Solo administraciÃ³n puede resolver incidencias.');
+    const { rows } = await database.query(
+      `UPDATE staff_shift_notes SET resolved_at=COALESCE(resolved_at, now()),
+        resolved_by=COALESCE(resolved_by, $2)
+       WHERE id=$1 AND kind='incident' RETURNING id`, [incidentResolution[1], username],
+    );
+    if (!rows.length) throw new ApiError(404, 'Esta incidencia ya no estÃ¡ disponible.');
+    return { ok: true };
   }
   if (method === 'POST' && path === '/staff/incidents') {
     const { username, role } = await staffAccount(request);
@@ -864,7 +878,8 @@ async function route(request, response) {
     const { rows } = await database.query(
       `SELECT id, product_id AS "productId", product_name AS name, category,
         reported_by AS "reportedBy", reported_at AS "reportedAt",
-        acknowledged_by AS "acknowledgedBy", acknowledged_at AS "acknowledgedAt"
+        acknowledged_by AS "acknowledgedBy", acknowledged_at AS "acknowledgedAt",
+        resolved_at AS "resolvedAt"
        FROM kitchen_stockouts WHERE id = $1`, [kitchenStockout[1]],
     );
     if (!rows.length) throw new ApiError(404, 'Este aviso ya no está disponible.');

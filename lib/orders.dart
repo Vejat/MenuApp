@@ -1252,6 +1252,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                   final acknowledged =
                       stockoutAcknowledged ||
                       stockout['acknowledgedAt'] != null;
+                  final resolved = stockout['resolvedAt'] != null;
                   return ListView(
                     padding: const EdgeInsets.all(20),
                     children: [
@@ -1271,7 +1272,9 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                         ),
                       ),
                       Text(
-                        widget.role == 'waiter'
+                        resolved
+                            ? 'RESUELTO · Administración volvió a habilitar este producto.'
+                            : widget.role == 'waiter'
                             ? 'Informa al cliente y ofrece una alternativa disponible.'
                             : 'Cocina informó que este producto está agotado. Revisa su disponibilidad cuando se reponga.',
                       ),
@@ -1282,7 +1285,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                             'Aviso atendido por ${stockout['acknowledgedBy']}.',
                           ),
                         )
-                      else if (widget.type == 'product_unavailable' &&
+                      else if (!resolved &&
+                          widget.type == 'product_unavailable' &&
                           (widget.role == 'waiter' || widget.role == 'admin'))
                         Padding(
                           padding: const EdgeInsets.only(top: 16),

@@ -342,36 +342,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
     required String subtitle,
     required IconData icon,
     required VoidCallback onTap,
-  }) => Card(
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        height: 132,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _TileIcon(icon),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleMedium),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
+  }) => PanelActionCard(
+    icon: icon,
+    title: title,
+    subtitle: subtitle,
+    onTap: onTap,
   );
 
   Widget _adminAction({
@@ -379,16 +354,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
     required String subtitle,
     required IconData icon,
     required VoidCallback onTap,
-  }) => Card(
-    child: ListTile(
-      leading: _TileIcon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: onTap,
-    ),
+  }) => PanelActionCard(
+    icon: icon,
+    title: title,
+    subtitle: subtitle,
+    onTap: onTap,
   );
-
   void openAdminSection(String section) {
     void push(Widget page) =>
         Navigator.of(context)

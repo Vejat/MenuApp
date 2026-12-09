@@ -707,6 +707,23 @@ class _RestaurantPageState extends State<RestaurantPage> {
                     icon: const Icon(Icons.receipt_long_outlined),
                     label: const Text('Ver pedidos'),
                   ),
+                if (role == 'waiter' &&
+                    !outsideWaiterAssignment &&
+                    status == 'open' &&
+                    table['visitId'] is String)
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).push<bool>(
+                      MaterialPageRoute(
+                        builder: (_) => StaffOrderPage(
+                          api: api,
+                          visitId: table['visitId'] as String,
+                          table: label,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_shopping_cart_outlined),
+                    label: const Text('Tomar pedido'),
+                  ),
               ],
             ),
           ],

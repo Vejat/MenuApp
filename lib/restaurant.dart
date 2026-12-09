@@ -658,8 +658,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
   Widget _accountsCard() => PanelActionCard(
     icon: Icons.account_balance_wallet_outlined,
     title: 'Cuentas',
-    subtitle:
-        '$billCount ${billCount == 1 ? 'cuenta solicitada' : 'cuentas solicitadas'}',
+    subtitle: 'Solicitudes de cuenta',
+    count: billCount,
+    highlightCount: true,
     onTap: () => Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) =>
@@ -790,7 +791,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 PanelActionCard(
                   icon: Icons.support_agent,
                   title: 'Solicitudes de cocina',
-                  subtitle: '$kitchenAlertCount pendientes',
+                  subtitle: 'Solicitudes de apoyo y productos agotados',
+                  count: kitchenAlertCount,
+                  highlightCount: true,
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => KitchenRequestsPage(api: api),
@@ -801,7 +804,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 PanelActionCard(
                   icon: Icons.notifications_active_outlined,
                   title: 'Servicio',
-                  subtitle: '$serviceAlertCount pendientes',
+                  subtitle: 'Pedidos listos, llamadas y cuentas solicitadas',
+                  count: serviceAlertCount,
+                  highlightCount: true,
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => ServiceQueuePage(api: api, role: role!),

@@ -179,6 +179,7 @@ class PanelActionCard extends StatelessWidget {
     this.subtitle,
     required this.onTap,
     this.count,
+    this.highlightCount = false,
   });
 
   final IconData icon;
@@ -186,12 +187,29 @@ class PanelActionCard extends StatelessWidget {
   final String? subtitle;
   final VoidCallback? onTap;
   final int? count;
+  final bool highlightCount;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final highlighted = highlightCount && count != null && count! > 0;
     return Card(
       clipBehavior: Clip.antiAlias,
+      color: highlighted
+          ? Color.alphaBlend(
+              colors.primary.withValues(alpha: .10),
+              colors.surface,
+            )
+          : null,
+      shape: highlighted
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(
+                color: colors.primary.withValues(alpha: .65),
+                width: 1.5,
+              ),
+            )
+          : null,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -224,7 +242,27 @@ class PanelActionCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              if (count != null && count! > 0)
+              if (highlighted)
+                Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: colors.onPrimary,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                )
+              else if (count != null && count! > 0)
                 Badge(label: Text('$count'))
               else
                 Icon(

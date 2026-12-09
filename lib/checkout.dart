@@ -28,6 +28,8 @@ class VisitCheckout extends StatefulWidget {
     this.role,
     this.alertsOnly = false,
     this.showSummary = true,
+    this.allowPayment = true,
+    this.onOpenAccounts,
   });
 
   final Api api;
@@ -36,6 +38,8 @@ class VisitCheckout extends StatefulWidget {
   final String? role;
   final bool alertsOnly;
   final bool showSummary;
+  final bool allowPayment;
+  final VoidCallback? onOpenAccounts;
 
   @override
   State<VisitCheckout> createState() => _VisitCheckoutState();
@@ -208,15 +212,18 @@ class _VisitCheckoutState extends State<VisitCheckout> {
     );
     final primary = widget.staff
         ? switch ((status, method)) {
-            ('bill_requested', final String value) => FilledButton(
-              style: cta,
-              onPressed: busy || pendingDelivery
-                  ? null
-                  : () => pay('$path/pay', total, value),
-              child: Text(
-                total == 0 ? 'Confirmar saldo cero' : 'Confirmar pago',
-              ),
-            ),
+            ('bill_requested', final String value) =>
+              widget.allowPayment
+                  ? FilledButton(
+                      style: cta,
+                      onPressed: busy || pendingDelivery
+                          ? null
+                          : () => pay('$path/pay', total, value),
+                      child: Text(
+                        total == 0 ? 'Confirmar saldo cero' : 'Confirmar pago',
+                      ),
+                    )
+                  : null,
             ('paid', _) => FilledButton(
               style: cta,
               onPressed: busy
@@ -343,6 +350,19 @@ class _VisitCheckoutState extends State<VisitCheckout> {
                   'Marca los pedidos como entregados para confirmar el pago.',
                 ),
               SizedBox(width: double.infinity, child: primary),
+            ],
+            if (widget.staff &&
+                status == 'bill_requested' &&
+                !widget.allowPayment) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FilledButton.tonalIcon(
+                  onPressed: widget.onOpenAccounts,
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: const Text('Continuar en Cuentas'),
+                ),
+              ),
             ],
             const SizedBox(height: 4),
             Wrap(

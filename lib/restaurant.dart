@@ -781,10 +781,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ] else if (role == 'waiter') ...[
-                const SectionHeading(
-                  'Atención del turno',
-                  description: 'Lo que necesitas para atender mesas y coordinar entregas.',
-                ),
                 PanelActionCard(
                   icon: Icons.table_restaurant_outlined,
                   title: 'Mesas',
@@ -860,11 +856,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ],
-              if (role == 'waiter')
-                const SectionHeading(
-                  'Comunicación',
-                  description: 'Reporta situaciones que necesitan seguimiento de administración.',
-                ),
               if (role != null && role != 'admin')
                 PanelActionCard(
                   icon: Icons.notification_important_outlined,

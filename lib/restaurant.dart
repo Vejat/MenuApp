@@ -566,79 +566,108 @@ class _RestaurantPageState extends State<RestaurantPage> {
         ? 0
         : (table['callCount'] as num? ?? 0).toInt();
     final colors = Theme.of(context).colorScheme;
-    final (state, accent) = calls > 0
+    final (state, accent, icon) = calls > 0
         ? (
             '$calls ${calls == 1 ? 'llamada pendiente' : 'llamadas pendientes'}',
             colors.warning,
+            Icons.notifications_active_outlined,
           )
         : ready > 0
         ? (
-            '$ready ${ready == 1 ? 'pedido listo' : 'pedidos listos'} · retirar',
+            '$ready ${ready == 1 ? 'pedido listo' : 'pedidos listos'} para retirar',
             colors.success,
+            Icons.room_service_outlined,
           )
         : switch (status) {
-            'open' => ('Ocupada', colors.occupied),
-            'bill_requested' =>
-              outsideWaiterAssignment
-                  ? ('Ocupada', colors.occupied)
-                  : ('Pide la cuenta', colors.warning),
-            'paid' => ('Pagada', colors.success),
-            _ => ('Libre', colors.onSurfaceVariant),
-          };
-    return Card(
-      color: calls > 0
-          ? colors.errorContainer
-          : ready > 0 || status == 'bill_requested' && !outsideWaiterAssignment
-          ? colors.primaryContainer
-          : null,
-      child: Column(
-        children: [
-          ListTile(
-            leading: Badge(
-              isLabelVisible: ready > 0 || calls > 0,
-              label: Text('${calls > 0 ? calls : ready}'),
-              child: Icon(
-                calls > 0
-                    ? Icons.notifications_active_outlined
-                    : ready > 0
-                    ? Icons.room_service_outlined
-                    : Icons.table_restaurant_outlined,
-                color: calls > 0
-                    ? colors.warning
-                    : ready > 0
-                    ? colors.success
-                    : null,
-              ),
+            'open' => (
+              'Ocupada',
+              colors.occupied,
+              Icons.table_restaurant_outlined,
             ),
-            title: Text(label),
-            subtitle: Column(
+            'bill_requested' when !outsideWaiterAssignment => (
+              'Cuenta solicitada',
+              colors.warning,
+              Icons.receipt_long_outlined,
+            ),
+            'bill_requested' => (
+              'Ocupada',
+              colors.occupied,
+              Icons.table_restaurant_outlined,
+            ),
+            'paid' => ('Pagada', colors.success, Icons.task_alt_outlined),
+            _ => (
+              'Disponible',
+              colors.success,
+              Icons.table_restaurant_outlined,
+            ),
+          };
+    final needsAttention =
+        !outsideWaiterAssignment &&
+        (calls > 0 || ready > 0 || status == 'bill_requested');
+    return Card(
+      key: ValueKey(id),
+      clipBehavior: Clip.antiAlias,
+      color: needsAttention
+          ? Color.alphaBlend(accent.withValues(alpha: .08), colors.surface)
+          : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+          color: accent.withValues(alpha: needsAttention ? .58 : .22),
+          width: needsAttention ? 1.5 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                StatusLabel(state, color: accent),
-                if (status != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      table['assignedWaiter'] is String
-                          ? 'Garzón asignado · ${table['assignedWaiter']}'
-                          : 'Sin garzón asignado',
-                      style: TextStyle(
-                        color: colors.onSurfaceVariant,
-                        fontSize: 12,
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: accent.withValues(alpha: .14),
+                  foregroundColor: accent,
+                  child: Icon(icon, size: 24),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                    ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [StatusLabel(state, color: accent)],
+                      ),
+                      if (status != null && table['assignedWaiter'] is String)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 7),
+                          child: Text(
+                            'Garzón asignado · ${table['assignedWaiter']}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: Wrap(
+            const SizedBox(height: 14),
+            Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
                 if (status == null)
-                  FilledButton(
+                  FilledButton.icon(
                     onPressed: busy
                         ? null
                         : () => run(() async {
@@ -651,17 +680,19 @@ class _RestaurantPageState extends State<RestaurantPage> {
                               showQr(label, result['qrUrl'] as String);
                             }
                           }),
-                    child: const Text('Abrir mesa'),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Abrir mesa'),
                   ),
                 if (url != null)
-                  FilledButton.tonal(
+                  FilledButton.tonalIcon(
                     onPressed: busy
                         ? null
                         : () => showQr(label, url, fixed: fixedUrl != null),
-                    child: const Text('Ver QR'),
+                    icon: const Icon(Icons.qr_code_2),
+                    label: const Text('Ver QR'),
                   ),
                 if (status != null)
-                  TextButton(
+                  TextButton.icon(
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(
                         builder: (_) => OrdersPage(
@@ -673,12 +704,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         ),
                       ),
                     ),
-                    child: const Text('Ver pedidos'),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('Ver pedidos'),
                   ),
               ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -761,8 +793,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 ),
               ),
             if (role != null && showTables) ...[
-              SectionHeading(
-                '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+              _TableFloorSummary(
+                tables: tables,
+                attentionCount: serviceAlertCount,
               ),
               ...tables.map(tableTile),
             ] else if (role != null) ...[
@@ -987,6 +1020,94 @@ class _AdminSectionPage extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _TableFloorSummary extends StatelessWidget {
+  const _TableFloorSummary({
+    required this.tables,
+    required this.attentionCount,
+  });
+
+  final List<Map<String, dynamic>> tables;
+  final int attentionCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final available = tables.where((table) => table['status'] == null).length;
+    final occupied = tables.length - available;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+        child: Row(
+          children: [
+            Expanded(
+              child: _FloorMetric(
+                label: 'Libres',
+                value: available,
+                color: colors.success,
+              ),
+            ),
+            _FloorDivider(color: colors.outlineVariant),
+            Expanded(
+              child: _FloorMetric(
+                label: 'Ocupadas',
+                value: occupied,
+                color: colors.occupied,
+              ),
+            ),
+            _FloorDivider(color: colors.outlineVariant),
+            Expanded(
+              child: _FloorMetric(
+                label: 'Por atender',
+                value: attentionCount,
+                color: attentionCount > 0 ? colors.warning : colors.success,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FloorMetric extends StatelessWidget {
+  const _FloorMetric({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final int value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text(
+        '$value',
+        style: Theme.of(context).textTheme.headlineSmall
+            ?.copyWith(color: color, fontWeight: FontWeight.w800),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        label,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    ],
+  );
+}
+
+class _FloorDivider extends StatelessWidget {
+  const _FloorDivider({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) =>
+      Container(width: 1, height: 38, color: color);
 }
 
 class _TileIcon extends StatelessWidget {

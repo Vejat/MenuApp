@@ -1,41 +1,46 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api.dart';
+import 'alert_preferences_storage.dart';
 
 class AlertPreferences extends ChangeNotifier {
   AlertPreferences._();
 
   static final instance = AlertPreferences._();
-  static const _storage = FlutterSecureStorage();
 
   bool soundEnabled = true;
   bool vibrationEnabled = true;
   bool notificationsEnabled = !kIsWeb;
+  bool notificationsPreferenceKnown = false;
   bool loaded = false;
 
   String _key(String name) => 'staff_alert_${Api.base}_$name';
 
   Future<void> load() async {
     if (loaded) return;
+    soundEnabled = await _readBool('sound', soundEnabled);
+    vibrationEnabled = await _readBool('vibration', vibrationEnabled);
+    String? storedNotifications;
     try {
-      soundEnabled = await _readBool('sound', soundEnabled);
-      vibrationEnabled = await _readBool('vibration', vibrationEnabled);
-      notificationsEnabled = await _readBool(
-        'notifications',
-        notificationsEnabled,
-      );
+      storedNotifications = await readAlertPreference(_key('notifications'));
     } catch (_) {
-      // Keep platform defaults if secure storage is unavailable.
-    } finally {
-      loaded = true;
-      notifyListeners();
+      // Preserve the platform default when browser storage is unavailable.
     }
+    if (storedNotifications != null) {
+      notificationsEnabled = storedNotifications == 'true';
+      notificationsPreferenceKnown = true;
+    }
+    loaded = true;
+    notifyListeners();
   }
 
   Future<bool> _readBool(String name, bool fallback) async {
-    final value = await _storage.read(key: _key(name));
-    return value == null ? fallback : value == 'true';
+    try {
+      final value = await readAlertPreference(_key(name));
+      return value == null ? fallback : value == 'true';
+    } catch (_) {
+      return fallback;
+    }
   }
 
   Future<void> setSound(bool enabled) => _set('sound', enabled, () {
@@ -52,7 +57,8 @@ class AlertPreferences extends ChangeNotifier {
   Future<void> _set(String name, bool value, VoidCallback update) async {
     update();
     notifyListeners();
-    await _storage.write(key: _key(name), value: '$value');
+    await writeAlertPreference(_key(name), '$value');
+    if (name == 'notifications') notificationsPreferenceKnown = true;
   }
 }
 

@@ -51,7 +51,9 @@ window.menuAppVibrateStaffAlert = type => {
 };
 window.menuAppEnablePush = async token => {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return false;
-  const permission = await Notification.requestPermission();
+  const permission = Notification.permission === 'granted'
+    ? 'granted'
+    : await Notification.requestPermission();
   if (permission !== 'granted') return false;
   const keyResponse = await fetch('/push/key');
   if (!keyResponse.ok) return false;
@@ -69,9 +71,22 @@ window.menuAppEnablePush = async token => {
 window.menuAppRefreshPush = async token => {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) ||
       !('Notification' in window) || Notification.permission !== 'granted') return false;
-  const registration = await navigator.serviceWorker.getRegistration('/');
-  const subscription = await registration?.pushManager.getSubscription();
-  if (!subscription) return false;
+  const registration = await navigator.serviceWorker.register('/push-worker.js');
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) {
+    const keyResponse = await fetch('/push/key');
+    if (!keyResponse.ok) return false;
+    const { publicKey } = await keyResponse.json();
+    const base64 = publicKey.replace(/-/g, '+').replace(/_/g, '/');
+    const applicationServerKey = Uint8Array.from(
+      atob(base64 + '='.repeat((4 - base64.length % 4) % 4)),
+      c => c.charCodeAt(0)
+    );
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey
+    });
+  }
   const response = await fetch('/push/subscribe', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -79,6 +94,8 @@ window.menuAppRefreshPush = async token => {
   });
   return response.ok;
 };
+window.menuAppNotificationPermission = () =>
+  'Notification' in window ? Notification.permission : 'unsupported';
 window.menuAppDisablePush = async token => {
   const registration = await navigator.serviceWorker?.getRegistration('/');
   const subscription = await registration?.pushManager.getSubscription();

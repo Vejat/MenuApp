@@ -10,3 +10,5 @@ Future<bool> setAlertPreferences(
   required bool soundEnabled,
   required bool vibrationEnabled,
 }) async => true;
+
+Future<String> notificationPermission() async => 'unsupported';

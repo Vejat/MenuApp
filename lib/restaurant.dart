@@ -112,6 +112,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     if (session == null || pushBoundSession == session) return;
     pushBoundSession = session;
     if (!alertPreferences.notificationsEnabled) {
+      if (!alertPreferences.notificationsPreferenceKnown) return;
       final removed = await setPushSubscription(api, false);
       if (!removed && mounted && api.session == session)
         pushBoundSession = null;
@@ -126,7 +127,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
       );
     } else if (!bound && mounted && api.session == session) {
       pushBoundSession = null;
-      await alertPreferences.setNotifications(false);
     }
   }
 

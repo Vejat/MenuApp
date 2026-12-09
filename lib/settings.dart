@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -16,6 +18,31 @@ class AlertSettingsPage extends StatefulWidget {
 
 class _AlertSettingsPageState extends State<AlertSettingsPage> {
   bool busy = false;
+  String browserNotificationPermission = 'checking';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refreshNotificationPermission());
+  }
+
+  Future<void> _refreshNotificationPermission() async {
+    final permission = await getNotificationPermission();
+    if (mounted) setState(() => browserNotificationPermission = permission);
+  }
+
+  String get _notificationDescription {
+    if (!kIsWeb) {
+      return 'Permite avisos del dispositivo cuando MenuApp no está al frente.';
+    }
+    return switch (browserNotificationPermission) {
+      'granted' => 'Permiso del navegador activo. MenuApp guarda la suscripción en este sitio.',
+      'denied' => 'El navegador bloqueó el permiso. Cámbialo a Permitir en los ajustes de este sitio.',
+      'default' => 'Al activar, el navegador pedirá permiso. Configura este sitio como Permitir para conservarlo.',
+      'checking' => 'Revisando el permiso que conserva el navegador...',
+      _ => 'El navegador no ofrece notificaciones push en este dispositivo.',
+    };
+  }
 
   Future<void> setSound(bool enabled) async {
     if (busy) return;
@@ -53,7 +80,9 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
         vibrationEnabled: alertPreferences.vibrationEnabled,
       );
       await alertPreferences.setSound(true);
-      _message('Sonido activado. Los pedidos y avisos ya pueden sonar.');
+      _message(
+        'Sonido activado para esta pestaña. El navegador puede pedir activarlo al abrir otra.',
+      );
     } catch (_) {
       _message('No se pudo activar el sonido en este dispositivo.');
     } finally {
@@ -88,6 +117,7 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
             : 'Notificaciones fuera de la app desactivadas.',
       );
     } finally {
+      unawaited(_refreshNotificationPermission());
       if (mounted) setState(() => busy = false);
     }
   }
@@ -129,13 +159,22 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
             child: SwitchListTile.adaptive(
               secondary: const Icon(Icons.notifications_active_outlined),
               title: const Text('Notificaciones fuera de la app'),
-              subtitle: const Text(
-                'Permite avisos del dispositivo cuando MenuApp no está al frente.',
-              ),
+              subtitle: Text(_notificationDescription),
               value: alertPreferences.notificationsEnabled,
               onChanged: busy ? null : setNotifications,
             ),
           ),
+          if (kIsWeb &&
+              alertPreferences.notificationsEnabled &&
+              browserNotificationPermission == 'default')
+            Padding(
+              padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8),
+              child: OutlinedButton.icon(
+                onPressed: busy ? null : () => setNotifications(true),
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: const Text('Activar permiso del navegador'),
+              ),
+            ),
           Card(
             child: SwitchListTile.adaptive(
               secondary: const Icon(Icons.volume_up_outlined),
@@ -153,7 +192,14 @@ class _AlertSettingsPageState extends State<AlertSettingsPage> {
               child: FilledButton.tonalIcon(
                 onPressed: busy ? null : activateSound,
                 icon: const Icon(Icons.play_circle_outline),
-                label: const Text('Activar sonido en este navegador'),
+                label: const Text('Activar sonido en esta pestaña'),
+              ),
+            ),
+          if (kIsWeb)
+            const Padding(
+              padding: EdgeInsets.only(left: 8, right: 8, bottom: 8),
+              child: Text(
+                'Por seguridad, el navegador puede pedir activar el sonido otra vez al abrir una pestaña nueva.',
               ),
             ),
           Card(

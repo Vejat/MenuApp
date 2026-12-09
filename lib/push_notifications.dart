@@ -107,3 +107,12 @@ Future<bool> refreshPushSubscription(String token) async {
     return false;
   }
 }
+
+Future<String> getNotificationPermission() async {
+  if (!kIsWeb) return 'unsupported';
+  try {
+    return await platform.notificationPermission();
+  } catch (_) {
+    return 'unsupported';
+  }
+}

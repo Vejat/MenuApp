@@ -14,6 +14,8 @@ external JSPromise<JSBoolean> _menuAppSetStaffAlertPreferences(
   JSBoolean soundEnabled,
   JSBoolean vibrationEnabled,
 );
+@JS('menuAppNotificationPermission')
+external JSString _menuAppNotificationPermission();
 
 Future<bool> subscribe(String token) async {
   await _menuAppUnlockStaffAlerts().toDart;
@@ -38,3 +40,6 @@ Future<bool> setAlertPreferences(
   soundEnabled.toJS,
   vibrationEnabled.toJS,
 ).toDart).toDart;
+
+Future<String> notificationPermission() async =>
+    _menuAppNotificationPermission().toDart;

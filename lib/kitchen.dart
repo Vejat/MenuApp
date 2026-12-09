@@ -69,25 +69,45 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
             if (stockoutRows == null) {
               return const Center(child: CircularProgressIndicator());
             }
+            final callsToAttend = callRows
+                .where((call) => call['attendedAt'] == null)
+                .toList();
+            final callsInProgress = callRows
+                .where((call) => call['attendedAt'] != null)
+                .toList();
+            final stockoutsToInform = stockoutRows
+                .where((item) => item['acknowledgedAt'] == null)
+                .toList();
+            final stockoutsAwaitingRestock = stockoutRows
+                .where((item) => item['acknowledgedAt'] != null)
+                .toList();
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 SectionHeading(
-                  'Solicitudes de cocina · ${callRows.where((call) => call['attendedAt'] == null).length}',
-                  description: 'Ayuda que cocina necesita del salón.',
+                  'Por atender · ${callsToAttend.length}',
+                  description: 'Solicitudes nuevas de cocina que requieren respuesta del salón.',
                 ),
-                if (callRows.isEmpty)
+                if (callsToAttend.isEmpty && callsInProgress.isEmpty)
                   const Card(
                     child: ListTile(
                       title: Text('No hay solicitudes pendientes.'),
                     ),
                   ),
-                for (final call in callRows) _callCard(context, call),
+                for (final call in callsToAttend) _callCard(context, call),
+                if (callsInProgress.isNotEmpty) ...[
+                  SectionHeading(
+                    'En coordinación · ${callsInProgress.length}',
+                    description: 'Ya se avisó al salón. Cocina quitará cada solicitud cuando la resuelva.',
+                  ),
+                  for (final call in callsInProgress) _callCard(context, call),
+                ],
                 SectionHeading(
-                  'Productos agotados · ${stockoutRows.where((item) => item['acknowledgedAt'] == null).length}',
-                  description: 'Informa a la mesa y ofrece una alternativa.',
+                  'Avisar a las mesas · ${stockoutsToInform.length}',
+                  description: 'Informa que el producto está agotado y ofrece una alternativa.',
                 ),
-                if (stockoutRows.isEmpty)
+                if (stockoutsToInform.isEmpty &&
+                    stockoutsAwaitingRestock.isEmpty)
                   const Card(
                     child: ListTile(
                       title: Text(
@@ -95,8 +115,16 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
                       ),
                     ),
                   ),
-                for (final stockout in stockoutRows)
-                  _stockoutCard(context, stockout),
+                for (final item in stockoutsToInform)
+                  _stockoutCard(context, item),
+                if (stockoutsAwaitingRestock.isNotEmpty) ...[
+                  SectionHeading(
+                    'En espera de reposición · ${stockoutsAwaitingRestock.length}',
+                    description: 'Se quitarán de esta lista cuando administración vuelva a habilitar el producto.',
+                  ),
+                  for (final item in stockoutsAwaitingRestock)
+                    _stockoutCard(context, item),
+                ],
               ],
             );
           },
@@ -104,7 +132,6 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
       },
     ),
   );
-
   Widget _callCard(BuildContext context, Map<String, dynamic> call) {
     final pending = call['attendedAt'] == null;
     final colors = Theme.of(context).colorScheme;
@@ -139,7 +166,9 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
               ),
             const SizedBox(height: 10),
             if (call['attendedAt'] != null)
-              const Text('Ya avisaste que vas a cocina.')
+              const Text(
+                'El salón ya avisó a cocina; la solicitud sigue en curso.',
+              )
             else
               Align(
                 alignment: Alignment.centerLeft,
@@ -179,7 +208,7 @@ class _KitchenRequestsPageState extends State<KitchenRequestsPage> {
         ),
         title: Text(item['name'] as String),
         subtitle: Text(
-          '${item['category']} · Reportado por cocina${item['acknowledgedBy'] == null ? '' : ' · Informado por ${item['acknowledgedBy']}'}',
+          '${item['category']} · Reportado por cocina${item['acknowledgedBy'] == null ? ' · Aún falta informar a las mesas' : ' · Informado a las mesas por ${item['acknowledgedBy']} · En espera de reposición'}',
         ),
         trailing: item['acknowledgedAt'] != null
             ? const Icon(Icons.check_circle_outline)

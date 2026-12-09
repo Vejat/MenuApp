@@ -658,7 +658,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
   Widget _accountsCard() => PanelActionCard(
     icon: Icons.account_balance_wallet_outlined,
     title: 'Cuentas',
-    subtitle: 'Revisar y cobrar cuentas abiertas',
+    subtitle:
+        '$billCount ${billCount == 1 ? 'mesa solicita' : 'mesas solicitan'} la cuenta',
     count: billCount,
     onTap: () => Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -780,18 +781,23 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ] else if (role == 'waiter') ...[
+                const SectionHeading(
+                  'Atención del turno',
+                  description: 'Lo que necesitas para atender mesas y coordinar entregas.',
+                ),
                 PanelActionCard(
                   icon: Icons.table_restaurant_outlined,
                   title: 'Mesas',
                   subtitle:
-                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length}',
+                      '${tables.where((table) => table['status'] != null).length} ocupadas de ${tables.length} · $readyOrderCount pedidos listos · $waiterCallCount llamadas',
                   count: readyOrderCount + waiterCallCount,
                   onTap: busy ? null : startTables,
                 ),
                 _alertEntry(
                   icon: Icons.support_agent,
-                  title: 'Avisos de cocina',
-                  subtitle: 'Agotados y solicitudes que requieren atención',
+                  title: 'Solicitudes de cocina',
+                  subtitle:
+                      '$pendingKitchenHelpCount solicitudes de apoyo · $pendingStockoutCount productos por informar',
                   count: kitchenAlertCount,
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
@@ -803,22 +809,12 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _alertEntry(
                   icon: Icons.notifications_active_outlined,
                   title: 'Servicio',
-                  subtitle: 'Pedidos listos, llamadas y solicitudes de cuenta',
+                  subtitle:
+                      '$readyOrderCount pedidos listos · $waiterCallCount llamadas · $billCount cuentas',
                   count: serviceAlertCount,
                   onTap: () => Navigator.of(context).push<void>(
                     MaterialPageRoute(
                       builder: (_) => ServiceQueuePage(api: api, role: role!),
-                    ),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Todos los pedidos',
-                  subtitle: 'Consultar pedidos ingresados',
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          OrdersPage(api: api, staff: true, role: role),
                     ),
                   ),
                 ),
@@ -864,6 +860,11 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ],
+              if (role == 'waiter')
+                const SectionHeading(
+                  'Comunicación',
+                  description: 'Reporta situaciones que necesitan seguimiento de administración.',
+                ),
               if (role != null && role != 'admin')
                 PanelActionCard(
                   icon: Icons.notification_important_outlined,

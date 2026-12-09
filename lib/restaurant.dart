@@ -38,6 +38,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
   List<Map<String, dynamic>> tables = [];
   int pendingKitchenHelpCount = 0;
   int pendingStockoutCount = 0;
+  int pendingIncidentCount = 0;
   String? role;
   String? staffUsername;
   String loginProfile = 'waiter';
@@ -139,6 +140,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
     final counts = data['pendingAlerts'] as Map<String, dynamic>?;
     pendingKitchenHelpCount = (counts?['kitchenHelp'] as num? ?? 0).toInt();
     pendingStockoutCount = (counts?['stockouts'] as num? ?? 0).toInt();
+    pendingIncidentCount = (counts?['incidents'] as num? ?? 0).toInt();
   }
 
   void openAlertSettings() => Navigator.of(
@@ -178,16 +180,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
     openStaffAlertDetail(type, id);
   }
 
-  void openStaffAlertDetail(String type, String id) {
+  Future<void> openStaffAlertDetail(String type, String id) async {
     if (role == null || !mounted) return;
-    Navigator.of(context)
-      ..popUntil((route) => route.isFirst)
-      ..push<void>(
-        MaterialPageRoute(
-          builder: (_) =>
-              AlertDetailPage(api: api, type: type, id: id, role: role),
-        ),
-      );
+    final navigator = Navigator.of(context);
+    navigator.popUntil((route) => route.isFirst);
+    await navigator.push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            AlertDetailPage(api: api, type: type, id: id, role: role),
+      ),
+    );
+    if (mounted && role == 'admin') {
+      try {
+        applyTableData(await api.request('/staff/tables'));
+        if (mounted) setState(() {});
+      } catch (_) {}
+    }
   }
 
   void showStaffAlert(Map<String, dynamic> alert) {
@@ -201,6 +209,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   'kitchen_help',
                 ].contains(type)))) {
       return;
+    }
+    if (role == 'admin') {
+      setState(() {
+        if (type == 'staff_incident') pendingIncidentCount++;
+        if (type == 'product_unavailable') pendingStockoutCount++;
+        if (type == 'kitchen_help') pendingKitchenHelpCount++;
+      });
     }
     final table = alert['table'] as String? ?? 'Restaurante';
     final id = alert['id'];
@@ -248,7 +263,13 @@ class _RestaurantPageState extends State<RestaurantPage> {
           ],
         ),
         action: SnackBarAction(
-          label: type == 'order_ready_for_pickup' ? 'Ver pedido' : 'Abrir',
+          label: switch (type) {
+            'staff_incident' => 'Resolver',
+            'product_unavailable' => 'Reponer',
+            'kitchen_help' => 'Atender',
+            'order_ready_for_pickup' => 'Ver pedido',
+            _ => 'Abrir',
+          },
           onPressed: () => openStaffAlertDetail(type, '$id'),
         ),
       ),
@@ -394,6 +415,17 @@ class _RestaurantPageState extends State<RestaurantPage> {
     subtitle: subtitle,
     onTap: onTap,
   );
+
+  Future<void> _openAdminShortcut(Widget page) async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => page));
+    if (!mounted) return;
+    try {
+      applyTableData(await api.request('/staff/tables'));
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
   void openAdminSection(String section) {
     void push(Widget page) =>
         Navigator.of(context)
@@ -898,6 +930,35 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _ => 'Panel de garzón',
               }),
               if (role == 'admin') ...[
+                PanelActionCard(
+                  icon: Icons.notification_important_outlined,
+                  title: 'Resolver incidencias',
+                  subtitle: 'Abrir los reportes pendientes del personal',
+                  count: pendingIncidentCount,
+                  highlightCount: true,
+                  onTap: () => _openAdminShortcut(
+                    ShiftPage(api: api, initialTabIndex: 2),
+                  ),
+                ),
+                PanelActionCard(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Revisar productos agotados',
+                  subtitle: 'Abrir la carta y volver a habilitar los productos',
+                  count: pendingStockoutCount,
+                  highlightCount: true,
+                  onTap: () => _openAdminShortcut(
+                    ProductsPage(api: api, onlyUnavailable: true),
+                  ),
+                ),
+                PanelActionCard(
+                  icon: Icons.support_agent,
+                  title: 'Atender solicitudes de cocina',
+                  subtitle: 'Revisar los avisos que requieren apoyo del salón',
+                  count: pendingKitchenHelpCount,
+                  highlightCount: true,
+                  onTap: () =>
+                      _openAdminShortcut(KitchenRequestsPage(api: api)),
+                ),
                 LayoutBuilder(
                   builder: (context, constraints) => Wrap(
                     spacing: 12,

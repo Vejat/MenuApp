@@ -20,9 +20,14 @@ String clp(int amount) {
 }
 
 class ProductsPage extends StatefulWidget {
-  const ProductsPage({super.key, required this.api});
+  const ProductsPage({
+    super.key,
+    required this.api,
+    this.onlyUnavailable = false,
+  });
 
   final Api api;
+  final bool onlyUnavailable;
 
   @override
   State<ProductsPage> createState() => _ProductsPageState();
@@ -33,7 +38,10 @@ class _ProductsPageState extends State<ProductsPage> {
 
   Future<List<Product>> load() async {
     final result = await widget.api.request('/admin/products');
-    return (result['products'] as List).cast<Product>();
+    final rows = (result['products'] as List).cast<Product>();
+    return widget.onlyUnavailable
+        ? rows.where((product) => product['available'] != true).toList()
+        : rows;
   }
 
   void reload() => setState(() => products = load());
@@ -48,7 +56,11 @@ class _ProductsPageState extends State<ProductsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Platos')),
+    appBar: AppBar(
+      title: Text(
+        widget.onlyUnavailable ? 'Productos sin disponibilidad' : 'Platos',
+      ),
+    ),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () => edit(),
       label: const Text('Agregar plato'),
@@ -71,9 +83,11 @@ class _ProductsPageState extends State<ProductsPage> {
             return const Center(child: CircularProgressIndicator());
           }
           if (list.isEmpty) {
-            return const Center(
+            return Center(
               child: Text(
-                'Aún no hay platos. Toca «Agregar plato» para crear el primero.',
+                widget.onlyUnavailable
+                    ? 'No hay productos sin disponibilidad.'
+                    : 'Aún no hay platos. Toca «Agregar plato» para crear el primero.',
                 textAlign: TextAlign.center,
               ),
             );

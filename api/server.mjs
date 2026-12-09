@@ -329,7 +329,8 @@ async function route(request, response) {
         `SELECT n.id, n.username, s.role, n.kind, n.details, n.created_at AS "createdAt",
           n.resolved_at AS "resolvedAt", n.resolved_by AS "resolvedBy"
          FROM staff_shift_notes n JOIN staff s USING (username)
-         WHERE n.kind='incident' AND n.created_at >= ${dayStart}
+         WHERE n.kind='incident'
+           AND (n.created_at >= ${dayStart} OR n.resolved_at IS NULL)
          ORDER BY n.created_at DESC, n.username ASC LIMIT 300`,
       ),
       database.query(`SELECT ${dayStart} AS "rangeStart", now() AS "rangeEnd"`),
@@ -1095,8 +1096,12 @@ async function route(request, response) {
               WHERE o.id = kitchen_calls.order_id AND a.username = $1
             )))::integer AS "kitchenHelp",
          (SELECT COUNT(*) FROM kitchen_stockouts
-          WHERE resolved_at IS NULL AND acknowledged_at IS NULL)::integer AS stockouts`,
-      [role === 'waiter' ? username : null],
+          WHERE resolved_at IS NULL
+            AND ($2::boolean OR acknowledged_at IS NULL))::integer AS stockouts,
+         (SELECT COUNT(*) FROM staff_shift_notes
+          WHERE kind='incident' AND resolved_at IS NULL
+            AND $2::boolean)::integer AS incidents`,
+      [role === 'waiter' ? username : null, role === 'admin'],
     );
     return {
       role,

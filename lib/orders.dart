@@ -1211,6 +1211,8 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   bool attendedCall = false;
   bool acknowledgingStockout = false;
   bool stockoutAcknowledged = false;
+  bool resolvingIncident = false;
+  bool incidentResolved = false;
 
   @override
   Widget build(BuildContext context) {
@@ -1278,6 +1280,23 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                             ? 'Informa al cliente y ofrece una alternativa disponible.'
                             : 'Cocina informó que este producto está agotado. Revisa su disponibilidad cuando se reponga.',
                       ),
+                      if (!resolved && widget.role == 'admin') ...[
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute(
+                              builder: (_) => ProductsPage(
+                                api: widget.api,
+                                onlyUnavailable: true,
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text(
+                            'Abrir carta para reponer el producto',
+                          ),
+                        ),
+                      ],
                       if (acknowledged)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
@@ -1348,9 +1367,11 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
   ) {
     if (snapshot.hasError) return message(apiMessage(snapshot.error));
     final incident = snapshot.data?['incident'] as Map<String, dynamic>?;
-    if (incident == null)
+    if (incident == null) {
       return const Center(child: CircularProgressIndicator());
+    }
     final colors = Theme.of(context).colorScheme;
+    final resolved = incidentResolved || incident['resolvedAt'] != null;
     final createdAt = DateTime.parse(incident['createdAt'] as String).toLocal();
     final localizations = MaterialLocalizations.of(context);
     return ListView(
@@ -1380,6 +1401,56 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
             child: Text(
               incident['details'] as String,
               style: Theme.of(context).textTheme.bodyLarge,
+            ),
+          ),
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  resolved
+                      ? 'Incidencia resuelta${incident['resolvedBy'] == null ? '' : ' por ${incident['resolvedBy']}'}.'
+                      : 'Esta incidencia requiere revisión de administración.',
+                ),
+                if (!resolved) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: resolvingIncident
+                        ? null
+                        : () async {
+                            setState(() => resolvingIncident = true);
+                            try {
+                              await widget.api.request(
+                                '/staff/incidents/${widget.id}/resolve',
+                                body: {},
+                              );
+                              if (mounted) {
+                                setState(() => incidentResolved = true);
+                              }
+                            } catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(apiMessage(error))),
+                                );
+                              }
+                            } finally {
+                              if (mounted) {
+                                setState(() => resolvingIncident = false);
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.check_circle_outline),
+                    label: Text(
+                      resolvingIncident
+                          ? 'Guardando…'
+                          : 'Marcar incidencia como resuelta',
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),

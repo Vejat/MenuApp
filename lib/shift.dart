@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 
 class ShiftPage extends StatefulWidget {
-  const ShiftPage({super.key, required this.api});
+  const ShiftPage({super.key, required this.api, this.initialTabIndex = 0});
   final Api api;
+  final int initialTabIndex;
 
   @override
   State<ShiftPage> createState() => _ShiftPageState();
@@ -18,11 +19,14 @@ class _ShiftPageState extends State<ShiftPage> {
   Future<void> resolveIncident(int id) async {
     try {
       await widget.api.request('/staff/incidents/$id/resolve', body: {});
-      if (mounted) reload();
+      if (mounted) {
+        reload();
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
     }
   }
 
@@ -389,6 +393,7 @@ class _ShiftPageState extends State<ShiftPage> {
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 3,
+    initialIndex: widget.initialTabIndex,
     child: Scaffold(
       appBar: AppBar(
         title: const Text('Actividad y equipo'),

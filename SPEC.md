@@ -37,6 +37,8 @@ Flujo del pedido: recibido → en preparación → listo → entregado. La suscr
 - Al confirmar el pedido, la web prepara el sonido del aviso. Cuando el pedido está listo y la página sigue visible, el aviso también suena y vibra según la compatibilidad y configuración del navegador.
 - Al escanear el QR fijo se muestra la carta y se identifica la mesa asociada. Si está disponible se abre una visita. Otros celulares que escanean durante esa visita comparten la cuenta y cada uno conserva su carrito. Confirmar el pago cierra la visita, invalida sus sesiones y libera la mesa para que el mismo QR inicie otra visita.
 - Si un producto se agota o cambia de precio antes de confirmar, el cliente ve el cambio y puede revisar el pedido. El pedido guarda los precios confirmados.
+- La carta muestra todos los platos por sección, con las categorías siempre visibles. Al tocar un plato se abre su ficha con foto, descripción, alérgenos, indicaciones para cocina y cantidad.
+- Si la página se recarga durante la visita, el cliente conserva su carrito. Un envío sin respuesta se puede reintentar después de recargar sin duplicar el pedido.
 - Al editar el carrito se recalculan los subtotales, el descuento y el total sin recargar. El cliente puede revisar todos los platos antes de confirmar.
 - El servidor valida el código al ingresarlo y al confirmar su primer uso. Si el código es inválido, está inactivo o queda fuera de vigencia, el cliente recibe un aviso y puede revisar el total antes de confirmar sin descuento.
 - El resumen del cliente y la solicitud de pago del personal muestran el mismo subtotal, descuento y total a pagar, calculados sobre los pedidos confirmados.

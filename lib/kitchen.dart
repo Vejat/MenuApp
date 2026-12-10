@@ -882,6 +882,7 @@ class _KitchenPageState extends State<KitchenPage> {
                     Text(
                       MaterialLocalizations.of(context).formatTimeOfDay(
                         TimeOfDay.fromDateTime(timeValue(order['createdAt'])),
+                        alwaysUse24HourFormat: true,
                       ),
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,

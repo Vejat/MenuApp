@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'restaurant.dart';
 import 'api.dart';
 import 'checkout.dart';
+import 'guest_cart_storage.dart';
+import 'guest_menu.dart';
 import 'guest_ready_feedback.dart';
 import 'night_theme.dart';
 import 'orders.dart';
@@ -146,6 +149,9 @@ class GuestCatalog extends StatefulWidget {
   State<GuestCatalog> createState() => _GuestCatalogState();
 }
 
+const _unknownOrder =
+    'No sabemos si llegó tu pedido. Toca Reintentar: no se duplicará.';
+
 final _ctaStyle = FilledButton.styleFrom(
   minimumSize: const Size.fromHeight(52),
   textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
@@ -161,7 +167,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
   final cart = <int, int>{};
   final customerNotes = <int, String>{};
   int tab = 0;
-  String? selectedCategory;
+  bool discountOpen = false;
   bool get reviewing => tab == 3;
   bool loading = false;
   String? notice;
@@ -178,9 +184,72 @@ class _GuestCatalogState extends State<GuestCatalog> {
   StreamSubscription<Map<String, dynamic>>? _alerts;
   final _readyFeedback = GuestReadyFeedback();
 
+  // Every change to the cart goes through setState, so it is saved here and
+  // survives a reload during the same visit.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    saveCart();
+  }
+
+  void saveCart() {
+    final visitId = summary['id'];
+    if (visitId == null || _paymentThanksShown) return;
+    writeGuestCart(
+      cart.isEmpty && pendingOrder == null
+          ? null
+          : jsonEncode({
+              'visit': visitId,
+              'cart': {
+                for (final entry in cart.entries) '${entry.key}': entry.value,
+              },
+              'notes': {
+                for (final entry in customerNotes.entries)
+                  '${entry.key}': entry.value,
+              },
+              'code': selectedCode,
+              'percent': selectedPercent,
+              'pending': pendingOrder,
+            }),
+    );
+  }
+
+  void restoreCart() {
+    final saved = readGuestCart();
+    if (saved == null) return;
+    try {
+      final data = jsonDecode(saved) as Map<String, dynamic>;
+      if (summary['id'] == null || data['visit'] != summary['id']) {
+        writeGuestCart(null);
+        return;
+      }
+      final quantities = (data['cart'] as Map).cast<String, int>();
+      final notes = (data['notes'] as Map).cast<String, String>();
+      for (final product in products) {
+        final id = product['id'] as int;
+        if (quantities['$id'] case final quantity?) cart[id] = quantity;
+        if (notes['$id'] case final note?) customerNotes[id] = note;
+      }
+      selectedCode = data['code'] as String;
+      selectedPercent = data['percent'] as int;
+      // The order may have arrived before the reload. Sending it again with
+      // the same key cannot duplicate it.
+      pendingOrder = data['pending'] as Map<String, dynamic>?;
+      if (pendingOrder != null) {
+        tab = 3;
+        notice = _unknownOrder;
+      } else if (cart.length < quantities.length) {
+        notice = 'Un plato de tu carrito ya no está disponible.';
+      }
+    } on Object {
+      writeGuestCart(null);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    restoreCart();
     if (widget.api.session == null) return;
     _alerts = widget.api.watchGuestAlerts().listen((alert) {
       if (!mounted) return;
@@ -292,57 +361,38 @@ class _GuestCatalogState extends State<GuestCatalog> {
       final count = (cart[id] ?? 0) + delta;
       if (count <= 0) {
         cart.remove(id);
+        customerNotes.remove(id);
       } else if (count <= 99 && (cart.containsKey(id) || cart.length < 50)) {
         cart[id] = count;
       }
     });
   }
 
-  Future<void> editCustomerNote(Product product) async {
+  Future<void> openDish(Product product) async {
     if (loading || pendingOrder != null) return;
     final id = product['id'] as int;
-    final controller = TextEditingController(text: customerNotes[id] ?? '');
-    final note = await showDialog<String>(
+    final choice = await showModalBottomSheet<DishChoice>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('Indicaciones · ${product['name']}'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 5,
-          maxLength: 500,
-          decoration: const InputDecoration(
-            hintText:
-                'Alergia, ingrediente que deseas quitar u otra indicación',
-            helperText: 'Cocina verá esta nota junto al plato.',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancelar'),
-          ),
-          if ((customerNotes[id] ?? '').isNotEmpty)
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, ''),
-              child: const Text('Quitar nota'),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Guardar'),
-          ),
-        ],
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => DishSheet(
+        product: product,
+        quantity: cart[id] ?? 0,
+        note: customerNotes[id] ?? '',
       ),
     );
-    controller.dispose();
-    if (note == null || !mounted) return;
+    if (choice == null || !mounted || loading || pendingOrder != null) return;
+    if (!products.any((product) => product['id'] == id)) {
+      setState(() => notice = '${product['name']} se acaba de agotar.');
+      return;
+    }
+    change(id, choice.quantity - (cart[id] ?? 0));
     setState(() {
-      if (note.trim().isEmpty) {
+      if (choice.note.isEmpty || !cart.containsKey(id)) {
         customerNotes.remove(id);
       } else {
-        customerNotes[id] = note.trim();
+        customerNotes[id] = choice.note;
       }
     });
   }
@@ -350,6 +400,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
   Future<void> _showPaymentThanks() async {
     if (_paymentThanksShown || !mounted) return;
     _paymentThanksShown = true;
+    writeGuestCart(null);
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -395,7 +446,9 @@ class _GuestCatalogState extends State<GuestCatalog> {
   }
 
   Future<void> confirm() async {
-    if (loading || cart.isEmpty || !canOrder) return;
+    if (loading || (pendingOrder == null && (cart.isEmpty || !canOrder))) {
+      return;
+    }
     _readyFeedback.enableAudio();
     final random = Random.secure();
     pendingOrder ??= {
@@ -440,16 +493,10 @@ class _GuestCatalogState extends State<GuestCatalog> {
         }
         if (mounted) setState(() => notice = error.message);
       } else {
-        setState(
-          () => notice = 'No sabemos si llegó tu pedido. Toca Reintentar: no se duplicará.',
-        );
+        setState(() => notice = _unknownOrder);
       }
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => notice = 'No sabemos si llegó tu pedido. Toca Reintentar: no se duplicará.',
-        );
-      }
+      if (mounted) setState(() => notice = _unknownOrder);
     } finally {
       if (mounted) setState(() => loading = false);
     }
@@ -543,12 +590,14 @@ class _GuestCatalogState extends State<GuestCatalog> {
         : () => change(id, 1);
     if (quantity == 0) {
       return IconButton.filledTonal(
-        tooltip: 'Agregar',
+        tooltip: 'Agregar ${product['name']}',
         onPressed: add,
         icon: const Icon(Icons.add),
       );
     }
     final small = IconButton.styleFrom(
+      // The cart rows are ListTiles, which would tint these icons.
+      foregroundColor: colors.onPrimary,
       minimumSize: const Size(36, 36),
       maximumSize: const Size(36, 36),
       padding: EdgeInsets.zero,
@@ -589,65 +638,11 @@ class _GuestCatalogState extends State<GuestCatalog> {
     );
   }
 
-  Widget catalogGrid(BuildContext context) {
-    final theme = Theme.of(context);
-    final shown = selectedCategory == null || selectedCategory == 'Todos'
-        ? products
-        : products.where((product) => product['category'] == selectedCategory);
-    return Column(
-      children: [
-        for (final product in shown)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          product['name'] as String,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if ((product['allergens'] as String? ?? '')
-                            .trim()
-                            .isNotEmpty) ...[
-                          const SizedBox(height: 3),
-                          Text(
-                            'Alérgenos informados: ${product['allergens']}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 2),
-                        Text(
-                          clp(product['price'] as int),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: theme.colorScheme.price,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  quantityControls(product),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final visible = reviewing
-        ? products.where((product) => cart.containsKey(product['id']))
-        : products;
+    final visible = products.where(
+      (product) => cart.containsKey(product['id']),
+    );
     final total = products.fold<int>(
       0,
       (sum, product) =>
@@ -658,6 +653,17 @@ class _GuestCatalogState extends State<GuestCatalog> {
     final visitSubtotal = previousSubtotal + total;
     final discount = (visitSubtotal * percent + 50) ~/ 100;
     final viewingOrders = tab == 1 || tab == 2;
+    final status = [
+      if (loading) const LinearProgressIndicator(),
+      if (notice != null)
+        Card(
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(notice!),
+          ),
+        ),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -665,18 +671,13 @@ class _GuestCatalogState extends State<GuestCatalog> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         actions: [
-          IconButton(
-            tooltip: 'Avisarme cuando el pedido esté listo',
-            onPressed: () => enablePush(context, widget.api),
-            icon: const Icon(Icons.notifications_active_outlined),
-          ),
           TextButton.icon(
             onPressed: () => showDialog<void>(
               context: context,
               builder: (_) => GuestHelpDialog(api: widget.api),
             ),
-            icon: const Icon(Icons.notifications_outlined),
-            label: const Text('Mesero'),
+            icon: const Icon(Icons.room_service_outlined),
+            label: const Text('Llamar al mesero'),
           ),
           const SizedBox(width: 8),
         ],
@@ -684,149 +685,84 @@ class _GuestCatalogState extends State<GuestCatalog> {
       body: ScreenColumn(
         child: viewingOrders
             ? OrdersPage(api: widget.api, embedded: true, account: tab == 1)
+            : !reviewing
+            ? GuestMenu(
+                products: products,
+                onOpen: openDish,
+                controls: quantityControls,
+                header: [
+                  ...status,
+                  SectionHeading(
+                    'Carta',
+                    description: products.isEmpty
+                        ? 'La carta aún no tiene platos disponibles.'
+                        : 'Toca un plato para ver el detalle o + para agregarlo.',
+                  ),
+                ],
+              )
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (loading) const LinearProgressIndicator(),
-                  if (notice != null)
-                    Card(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      child: ListTile(
-                        leading: const Icon(Icons.info_outline),
-                        title: Text(notice!),
-                      ),
-                    ),
+                  ...status,
                   SectionHeading(
-                    reviewing
-                        ? 'Carrito'
-                        : selectedCategory == null
-                        ? 'Carta'
-                        : selectedCategory == 'Todos'
-                        ? 'Toda la carta'
-                        : selectedCategory!,
-                    description: reviewing
-                        ? (count == 0
-                              ? null
-                              : count == 1
-                              ? '1 plato'
-                              : '$count platos')
-                        : canOrder && products.isNotEmpty
-                        ? 'Toca + para agregar. Revisas todo antes de enviar.'
-                        : null,
+                    'Carrito',
+                    description: count == 0
+                        ? null
+                        : count == 1
+                        ? '1 plato'
+                        : '$count platos',
                   ),
-                  if (reviewing && !canOrder)
+                  if (!canOrder && pendingOrder == null)
                     const Text(
                       'Ya pediste la cuenta. Para pedir algo más, avísale al personal.',
                     ),
-                  if (visible.isEmpty &&
-                      (reviewing || selectedCategory != null))
-                    Text(
-                      reviewing
-                          ? 'Tu carrito está vacío. Agrega platos desde la Carta.'
-                          : 'La carta aún no tiene platos disponibles.',
+                  if (visible.isEmpty)
+                    const Text(
+                      'Tu carrito está vacío. Agrega platos desde la Carta.',
                     ),
-                  if (!reviewing &&
-                      products.isNotEmpty &&
-                      selectedCategory == null) ...[
+                  for (final product in visible)
                     Card(
                       child: ListTile(
-                        leading: const Icon(Icons.list_alt),
-                        title: const Text('Mostrar todos'),
-                        subtitle: const Text(
-                          'Ver la carta completa en una lista',
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
                         ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => setState(() => selectedCategory = 'Todos'),
-                      ),
-                    ),
-                    for (final category in productCategories.where(
-                      (category) => products.any(
-                        (product) => product['category'] == category,
-                      ),
-                    ))
-                      Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.restaurant_menu),
-                          title: Text(category),
-                          subtitle: Text(
-                            '${products.where((product) => product['category'] == category).length} opciones',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () =>
-                              setState(() => selectedCategory = category),
-                        ),
-                      ),
-                  ],
-                  if (!reviewing &&
-                      products.isNotEmpty &&
-                      selectedCategory != null) ...[
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () =>
-                            setState(() => selectedCategory = null),
-                        icon: const Icon(Icons.arrow_back),
-                        label: const Text('Volver a categorías'),
-                      ),
-                    ),
-                    if (selectedCategory != 'Todos')
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () =>
-                              setState(() => selectedCategory = 'Todos'),
-                          icon: const Icon(Icons.list_alt),
-                          label: const Text('Mostrar todos'),
-                        ),
-                      ),
-                    catalogGrid(context),
-                  ],
-                  if (reviewing)
-                    for (final product in visible)
-                      Card(
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                          ),
-                          title: Text(product['name'] as String),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '${clp(product['price'] as int)} c/u · ${clp((product['price'] as int) * cart[product['id']]!)}',
-                              ),
-                              if ((customerNotes[product['id']] ?? '')
-                                  .isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    'Indicación: ${customerNotes[product['id']]}',
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .error,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                        onTap: () => openDish(product),
+                        title: Text(product['name'] as String),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '${clp(product['price'] as int)} c/u · ${clp((product['price'] as int) * cart[product['id']]!)}',
+                            ),
+                            if ((customerNotes[product['id']] ?? '').isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Indicación: ${customerNotes[product['id']]}',
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              TextButton.icon(
-                                onPressed: loading || pendingOrder != null
-                                    ? null
-                                    : () => editCustomerNote(product),
-                                icon: const Icon(Icons.edit_note_outlined),
-                                label: Text(
-                                  (customerNotes[product['id']] ?? '').isEmpty
-                                      ? 'Añadir indicación para cocina'
-                                      : 'Editar indicación',
-                                ),
                               ),
-                            ],
-                          ),
-                          trailing: quantityControls(product),
+                            TextButton.icon(
+                              onPressed: loading || pendingOrder != null
+                                  ? null
+                                  : () => openDish(product),
+                              icon: const Icon(Icons.edit_note_outlined),
+                              label: Text(
+                                (customerNotes[product['id']] ?? '').isEmpty
+                                    ? 'Añadir indicación'
+                                    : 'Editar indicación',
+                              ),
+                            ),
+                          ],
                         ),
+                        trailing: quantityControls(product),
                       ),
-                  if (reviewing && count > 0) ...[
+                    ),
+                  if (count > 0) ...[
                     const SizedBox(height: 8),
                     discountCard(context),
                     Card(
@@ -873,7 +809,8 @@ class _GuestCatalogState extends State<GuestCatalog> {
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (count > 0 && (reviewing || tab == 0))
+          if (reviewing && pendingOrder != null ||
+              count > 0 && (reviewing || tab == 0))
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
               child: Padding(
@@ -887,7 +824,10 @@ class _GuestCatalogState extends State<GuestCatalog> {
                           children: [
                             FilledButton(
                               style: _ctaStyle,
-                              onPressed: loading || !canOrder ? null : confirm,
+                              onPressed:
+                                  loading || (!canOrder && pendingOrder == null)
+                                  ? null
+                                  : confirm,
                               child: Text(
                                 pendingOrder == null
                                     ? 'Enviar pedido'
@@ -957,6 +897,16 @@ class _GuestCatalogState extends State<GuestCatalog> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final enabled = !loading && pendingOrder == null && canOrder;
+    if (code.isEmpty && !discountOpen && discountError == null) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: enabled ? () => setState(() => discountOpen = true) : null,
+          icon: const Icon(Icons.local_offer_outlined),
+          label: const Text('¿Tienes un código de descuento?'),
+        ),
+      );
+    }
     return Card(
       color: colors.secondaryContainer,
       child: Padding(

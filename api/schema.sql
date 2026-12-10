@@ -99,6 +99,13 @@ CREATE TABLE IF NOT EXISTS products (
 ALTER TABLE products ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT 'Platos principales';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS kitchen_notes text NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS allergens text NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS product_photos (
+  product_id integer PRIMARY KEY REFERENCES products ON DELETE CASCADE,
+  version text NOT NULL,
+  content_type text NOT NULL,
+  data bytea NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kitchen_stockouts (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   product_id integer NOT NULL REFERENCES products,

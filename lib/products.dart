@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
+import 'guest_menu.dart';
 import 'night_theme.dart';
 
 typedef Product = Map<String, dynamic>;
@@ -47,11 +52,12 @@ class _ProductsPageState extends State<ProductsPage> {
   void reload() => setState(() => products = load());
 
   Future<void> edit([Product? product]) async {
-    final saved = await showDialog<bool>(
+    await showDialog<bool>(
       context: context,
       builder: (_) => ProductEditor(api: widget.api, product: product),
     );
-    if (saved == true && mounted) reload();
+    // The dish can be saved even if its photo failed and the editor was closed.
+    if (mounted) reload();
   }
 
   @override
@@ -142,6 +148,13 @@ class _ProductEditorState extends State<ProductEditor> {
   late final allergens = TextEditingController(
     text: widget.product?['allergens'] as String? ?? '',
   );
+  late final description = TextEditingController(
+    text: widget.product?['description'] as String? ?? '',
+  );
+  late int? id = widget.product?['id'] as int?;
+  late String? savedPhoto = widget.product?['photo'] as String?;
+  Uint8List? newPhoto;
+  bool photoChanged = false;
   late String category =
       widget.product?['category'] as String? ?? productCategories[1];
   late bool available = widget.product?['available'] as bool? ?? true;
@@ -154,7 +167,78 @@ class _ProductEditorState extends State<ProductEditor> {
     price.dispose();
     kitchenNotes.dispose();
     allergens.dispose();
+    description.dispose();
     super.dispose();
+  }
+
+  Future<void> pickPhoto() async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1000,
+        maxHeight: 1000,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        if (bytes.length > 2 * 1024 * 1024) {
+          error = 'La foto es demasiado pesada. Elige otra de hasta 2 MB.';
+        } else {
+          newPhoto = bytes;
+          photoChanged = true;
+          error = null;
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'No se pudo abrir la foto.');
+    }
+  }
+
+  void removePhoto() => setState(() {
+    newPhoto = null;
+    savedPhoto = null;
+    photoChanged = true;
+  });
+
+  Widget photoField(BuildContext context) {
+    final hasPhoto = newPhoto != null || savedPhoto != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasPhoto)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              height: 160,
+              child: newPhoto == null
+                  ? ProductPhoto(savedPhoto!)
+                  : Image.memory(
+                      newPhoto!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          const Center(child: Text('Sin vista previa')),
+                    ),
+            ),
+          ),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: saving ? null : pickPhoto,
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: Text(hasPhoto ? 'Cambiar foto' : 'Agregar foto'),
+            ),
+            if (hasPhoto)
+              TextButton(
+                onPressed: saving ? null : removePhoto,
+                child: const Text('Quitar foto'),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> save() async {
@@ -162,9 +246,8 @@ class _ProductEditorState extends State<ProductEditor> {
       saving = true;
       error = null;
     });
-    final id = widget.product?['id'];
     try {
-      await widget.api.request(
+      final saved = await widget.api.request(
         id == null ? '/admin/products' : '/admin/products/$id',
         body: {
           'name': name.text,
@@ -173,8 +256,18 @@ class _ProductEditorState extends State<ProductEditor> {
           'available': available,
           'kitchenNotes': kitchenNotes.text.trim(),
           'allergens': allergens.text.trim(),
+          'description': description.text.trim(),
         },
       );
+      // If the photo fails, retrying updates this dish instead of adding another.
+      id = saved['id'] as int;
+      if (photoChanged) {
+        await widget.api.request(
+          '/admin/products/$id/photo',
+          body: {'photo': newPhoto == null ? null : base64Encode(newPhoto!)},
+          timeout: const Duration(seconds: 60),
+        );
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (failure) {
       if (mounted) {
@@ -191,10 +284,24 @@ class _ProductEditorState extends State<ProductEditor> {
     title: Text(widget.product == null ? 'Agregar plato' : 'Editar plato'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
+      spacing: 12,
       children: [
+        photoField(context),
         TextField(
           controller: name,
           decoration: const InputDecoration(labelText: 'Nombre'),
+          enabled: !saving,
+        ),
+        TextField(
+          controller: description,
+          decoration: const InputDecoration(
+            labelText: 'Descripción para el cliente',
+            hintText: 'Ingredientes y preparación, en una o dos frases',
+          ),
+          minLines: 1,
+          maxLines: 4,
+          maxLength: 300,
+          textCapitalization: TextCapitalization.sentences,
           enabled: !saving,
         ),
         TextField(

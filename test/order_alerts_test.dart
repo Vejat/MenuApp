@@ -30,6 +30,7 @@ class _PaymentApi extends Api {
   Future<Map<String, dynamic>> request(
     String path, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
     requests.add((path, body));
     return {};

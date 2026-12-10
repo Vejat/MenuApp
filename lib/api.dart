@@ -22,7 +22,7 @@ class Api {
 
   String? session;
 
-  Uri _endpoint(String path) =>
+  static Uri url(String path) =>
       base.isEmpty ? Uri.base.resolve(path) : Uri.parse('$base$path');
 
   Stream<Map<String, dynamic>> watchOrders(String path) => _watchEvents(
@@ -47,7 +47,7 @@ class Api {
     while (session != null) {
       final client = http.Client();
       try {
-        final request = http.Request('GET', _endpoint('$path/events'))
+        final request = http.Request('GET', url('$path/events'))
           ..headers['Authorization'] = 'Bearer $session';
         final response = await client
             .send(request)
@@ -84,8 +84,9 @@ class Api {
   Future<Map<String, dynamic>> request(
     String path, {
     Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 10),
   }) async {
-    final uri = _endpoint(path);
+    final uri = url(path);
     final headers = {
       if (session != null) 'Authorization': 'Bearer $session',
       if (body != null) 'Content-Type': 'application/json',
@@ -94,7 +95,7 @@ class Api {
         await (body == null
                 ? http.get(uri, headers: headers)
                 : http.post(uri, headers: headers, body: jsonEncode(body)))
-            .timeout(const Duration(seconds: 10));
+            .timeout(timeout);
     final result = jsonDecode(response.body) as Map<String, dynamic>;
     if (response.statusCode >= 400) {
       throw ApiException(response.statusCode, result['error'] as String);

@@ -10,7 +10,7 @@ Cada mesa tiene un QR fijo para imprimir. El primer escaneo abre la visita y los
 
 ## Desarrollo local
 
-El encargado puede agregar, editar u ocultar platos en **Inicio → Administración → Administrar platos**. Para cargar el menú de ejemplo en una base de desarrollo, ejecuta `psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f api/demo-menu.sql` después de migrar.
+El encargado puede agregar, editar u ocultar platos en **Inicio → Administración → Platos**. Cada plato admite una descripción y una foto JPG, PNG o WebP de hasta 2 MB, que se guarda en PostgreSQL. Ambas son opcionales. Para cargar el menú de ejemplo en una base de desarrollo, ejecuta `psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f api/demo-menu.sql` después de migrar.
 
 1. Crea una base PostgreSQL vacía. En PowerShell, configura `DATABASE_URL`, `ADMIN_PASSWORD` y `STAFF_PASSWORD`. Las contraseñas deben tener al menos 12 caracteres. Los usuarios iniciales son `admin` y `staff`.
 2. Instala las dependencias y aplica el esquema.

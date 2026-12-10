@@ -33,8 +33,10 @@ class _ShiftPageState extends State<ShiftPage> {
   String time(BuildContext context, Object? value) {
     if (value is! String) return '—';
     final local = DateTime.parse(value).toLocal();
-    return MaterialLocalizations.of(context)
-        .formatTimeOfDay(TimeOfDay.fromDateTime(local));
+    return MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(local),
+      alwaysUse24HourFormat: true,
+    );
   }
 
   String duration(Object? value) {

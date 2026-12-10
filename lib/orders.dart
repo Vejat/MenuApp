@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'checkout.dart';
+import 'guest_menu.dart';
 import 'night_theme.dart';
 import 'products.dart';
 import 'settings.dart';
@@ -32,8 +33,9 @@ Color _stepColor(ColorScheme colors, int step) => switch (step) {
 
 String _orderTime(BuildContext context, Map<String, dynamic> order) {
   final time = DateTime.parse(order['createdAt'] as String).toLocal();
-  return MaterialLocalizations.of(context)
-      .formatTimeOfDay(TimeOfDay.fromDateTime(time));
+  return MaterialLocalizations.of(
+    context,
+  ).formatTimeOfDay(TimeOfDay.fromDateTime(time), alwaysUse24HourFormat: true);
 }
 
 class StaffOrderPage extends StatefulWidget {
@@ -509,6 +511,10 @@ class _OrdersPageState extends State<OrdersPage> {
               ),
             if (widget.account && !widget.staff && orders.isNotEmpty)
               _ConsumptionDetails(orders: orders),
+            if (!widget.staff &&
+                !widget.account &&
+                orders.any((order) => _orderStep(order['status']) < 2))
+              GuestReadyNotice(api: widget.api),
             if (!widget.account)
               if (widget.staff && widget.table == null)
                 ...groupedOrders(orders)
@@ -686,7 +692,8 @@ class _OrdersPageState extends State<OrdersPage> {
               Text(
                 '${_orderTime(context, order)} · $units ${units == 1 ? 'plato' : 'platos'} · ${clp((order['total'] as num).toInt())}',
               ),
-              if (order['assignedWaiter'] is String &&
+              if (widget.staff &&
+                  order['assignedWaiter'] is String &&
                   (order['assignedWaiter'] as String).isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 3),
@@ -1391,7 +1398,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                 'waiter' => 'Garzón',
                 'cashier' => 'Caja',
                 _ => 'Personal',
-              }} · ${localizations.formatMediumDate(createdAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(createdAt))}',
+              }} · ${localizations.formatMediumDate(createdAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(createdAt), alwaysUse24HourFormat: true)}',
             ),
           ),
         ),
@@ -1558,7 +1565,7 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                   paymentMethods[result['method']] ?? 'Método sin registrar',
                 ),
                 Text(
-                  '${local.formatShortDate(date)} · ${local.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
+                  '${local.formatShortDate(date)} · ${local.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true)}',
                 ),
                 if (result['paidBy'] != null)
                   Text('Confirmado por ${result['paidBy']}'),
@@ -1772,7 +1779,7 @@ class _OrderDetailState extends State<_OrderDetail> {
               ],
             ),
             Text("${order['table']} · ${_orderTime(context, order)}"),
-            if (order['createdBy'] != null)
+            if (widget.staff && order['createdBy'] != null)
               Text('Ingresado por ${order['createdBy']}'),
             const SizedBox(height: 16),
             _OrderProgress(step: step),

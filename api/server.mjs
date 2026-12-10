@@ -15,6 +15,9 @@ const pushPublicKey = await configurePush(database);
 
 const listeners = new Set();
 const productCategories = ['Entradas', 'Platos principales', 'Acompañamientos', 'Bebidas sin alcohol', 'Cervezas', 'Vinos y cócteles', 'Postres'];
+const photoLimit = 2 * 1024 * 1024;
+const productPhoto = `(SELECT '/product-photos/' || product_id || '/' || version
+  FROM product_photos WHERE product_id = products.id) AS photo`;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
 function orderEvents(response, sessionHash, visitId, alerts = false, role = null, username = null) {
@@ -135,12 +138,19 @@ function notifyStaff(type, { id, table, body, visitId = null }) {
     }, null, targetRoles, targetWaiters);
   })().catch(error => console.warn(`Staff alert delivery failed (${error.code ?? 'unknown'}).`));
 }
-async function readBody(request) {
+function photoType(data) {
+  if (data.toString('hex', 0, 3) === 'ffd8ff') return 'image/jpeg';
+  if (data.toString('hex', 0, 8) === '89504e470d0a1a0a') return 'image/png';
+  if (data.toString('latin1', 0, 4) === 'RIFF' && data.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+async function readBody(request, limit = 4096) {
   let size = 0;
   const chunks = [];
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 4096) throw new ApiError(413, 'Solicitud demasiado grande.');
+    if (size > limit) throw new ApiError(413, 'Solicitud demasiado grande.');
     chunks.push(chunk);
   }
   try {
@@ -211,6 +221,21 @@ async function route(request, response) {
   const url = new URL(request.url, 'http://localhost');
   const path = url.pathname;
   const method = request.method;
+  const photoRoute = /^\/product-photos\/([1-9][0-9]{0,8})\/([a-f0-9]{16})$/.exec(path);
+  if (method === 'GET' && photoRoute) {
+    const { rows } = await database.query(
+      'SELECT content_type, data FROM product_photos WHERE product_id = $1 AND version = $2', photoRoute.slice(1),
+    );
+    if (!rows.length) throw new ApiError(404, 'Foto no disponible.');
+    // Each upload gets a new URL, so phones can keep the photo.
+    response.writeHead(200, {
+      'Content-Type': rows[0].content_type,
+      'Content-Length': rows[0].data.length,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    response.end(rows[0].data);
+    return;
+  }
   if (method === 'GET' && path === '/push/key') return { publicKey: pushPublicKey };
   if (method === 'POST' && path === '/push/subscribe') {
     const sessionHash = digest(bearer(request));
@@ -532,7 +557,7 @@ async function route(request, response) {
   }
   if (method === 'GET' && path === '/guest/catalog') {
     const visit = await guestVisit(database, digest(bearer(request)));
-    const { rows } = await database.query('SELECT id, name, category, price, available, allergens FROM products WHERE available ORDER BY name, id');
+    const { rows } = await database.query(`SELECT id, name, category, price, available, allergens, description, ${productPhoto} FROM products WHERE available ORDER BY name, id`);
     const [summary] = await visitSummary(database, visit.id);
     return { products: rows, summary };
   }
@@ -800,7 +825,7 @@ async function route(request, response) {
     return { ...await listOrders(database, visit.id), summary };
   }
   if (method === 'POST' && path === '/guest/orders') {
-    const result = await confirmOrder(database, digest(bearer(request)), await readBody(request));
+    const result = await confirmOrder(database, digest(bearer(request)), await readBody(request, 65536));
     notifyOrders(result.visitId);
     if (result.table) notifyStaff('new_order', result);
     return { id: result.id };
@@ -1037,24 +1062,52 @@ async function route(request, response) {
     });
     return {};
   }
+  const productPhotoRoute = /^\/admin\/products\/([1-9][0-9]{0,8})\/photo$/.exec(path);
+  if (method === 'POST' && productPhotoRoute) {
+    const { role } = await staffAccount(request);
+    if (role !== 'admin') throw new ApiError(403, 'Solo el encargado puede hacer esto.');
+    const { photo } = await readBody(request, Math.ceil(photoLimit * 4 / 3) + 1024);
+    if (photo === null) {
+      await database.query('DELETE FROM product_photos WHERE product_id = $1', [productPhotoRoute[1]]);
+    } else {
+      if (typeof photo !== 'string') throw new ApiError(400, 'Foto inválida.');
+      const data = Buffer.from(photo, 'base64');
+      const type = photoType(data);
+      if (!type) throw new ApiError(400, 'Usa una foto JPG, PNG o WebP.');
+      const { rowCount } = await database.query(
+        `INSERT INTO product_photos (product_id, version, content_type, data)
+         SELECT id, $2, $3, $4 FROM products WHERE id = $1
+         ON CONFLICT (product_id) DO UPDATE
+         SET version = EXCLUDED.version, content_type = EXCLUDED.content_type, data = EXCLUDED.data`,
+        [productPhotoRoute[1], randomBytes(8).toString('hex'), type, data],
+      );
+      if (!rowCount) throw new ApiError(404, 'Producto no disponible.');
+    }
+    publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
+    return {};
+  }
   if (path === '/admin/products' || /^\/admin\/products\/[1-9][0-9]{0,8}$/.test(path)) {
     const { role } = await staffAccount(request);
     if (role !== 'admin') throw new ApiError(403, 'Solo el encargado puede hacer esto.');
     if (method === 'GET' && path === '/admin/products') {
-      const { rows } = await database.query('SELECT * FROM products ORDER BY name, id');
+      const { rows } = await database.query(`SELECT *, ${productPhoto} FROM products ORDER BY name, id`);
       return { products: rows };
     }
     if (method === 'POST') {
-      const { name, category, price, available, kitchenNotes = '', allergens = '' } = await readBody(request);
+      const { name, category, price, available, kitchenNotes = '', allergens = '', description } = await readBody(request);
       if (typeof name !== 'string' || !name.trim() || name.trim().length > 120 ||
           !productCategories.includes(category) || !Number.isInteger(price) || price < 1 || price > 10000000 || typeof available !== 'boolean' ||
           typeof kitchenNotes !== 'string' || kitchenNotes.length > 300 || typeof allergens !== 'string' || allergens.length > 160) {
         throw new ApiError(400, 'Revisa el nombre, la categoría, el precio y la disponibilidad.');
       }
-      const values = [name.trim(), category, price, available, kitchenNotes.trim(), allergens.trim()];
+      if (description !== undefined && (typeof description !== 'string' || description.trim().length > 300)) {
+        throw new ApiError(400, 'La descripción puede tener hasta 300 caracteres.');
+      }
+      // Apps installed before descriptions existed omit the field; keep what is saved.
+      const values = [name.trim(), category, price, available, kitchenNotes.trim(), allergens.trim(), description?.trim() ?? null];
       const query = path === '/admin/products'
-        ? await database.query('INSERT INTO products (name, category, price, available, kitchen_notes, allergens) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', values)
-        : await database.query('UPDATE products SET name = $1, category = $2, price = $3, available = $4, kitchen_notes = $5, allergens = $6 WHERE id = $7 RETURNING id', [...values, path.split('/').at(-1)]);
+        ? await database.query("INSERT INTO products (name, category, price, available, kitchen_notes, allergens, description) VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, '')) RETURNING id", values)
+        : await database.query('UPDATE products SET name = $1, category = $2, price = $3, available = $4, kitchen_notes = $5, allergens = $6, description = COALESCE($7, description) WHERE id = $8 RETURNING id', [...values, path.split('/').at(-1)]);
       if (!query.rowCount) throw new ApiError(404, 'Producto no disponible.');
       if (available && path !== '/admin/products') {
         await database.query('UPDATE kitchen_stockouts SET resolved_at = COALESCE(resolved_at, now()) WHERE product_id = $1 AND resolved_at IS NULL', [query.rows[0].id]);

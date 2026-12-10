@@ -416,22 +416,38 @@ class _RestaurantPageState extends State<RestaurantPage> {
     onTap: onTap,
   );
 
-  Future<void> _openAdminShortcut(Widget page) async {
-    await Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => page));
-    if (!mounted) return;
-    try {
-      applyTableData(await api.request('/staff/tables'));
-      if (mounted) setState(() {});
-    } catch (_) {}
-  }
-
   void openAdminSection(String section) {
     void push(Widget page) =>
         Navigator.of(context)
             .push<void>(MaterialPageRoute(builder: (_) => page));
 
     final List<Widget> actions = switch (section) {
+      'Atención del restaurante' => [
+        _adminAction(
+          title: 'Incidencias',
+          subtitle: 'Revisar y resolver reportes del personal',
+          icon: Icons.notification_important_outlined,
+          onTap: () => push(IncidentsPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Registrar incidencia',
+          subtitle: 'Dejar constancia de un problema',
+          icon: Icons.edit_note_outlined,
+          onTap: () => push(IncidentReportPage(api: api, isAdmin: true)),
+        ),
+        _adminAction(
+          title: 'Revisar productos agotados',
+          subtitle: 'Volver a habilitar productos de la carta',
+          icon: Icons.inventory_2_outlined,
+          onTap: () => push(ProductsPage(api: api, onlyUnavailable: true)),
+        ),
+        _adminAction(
+          title: 'Atención al cliente',
+          subtitle: 'Pedidos listos, llamadas y cuentas solicitadas',
+          icon: Icons.support_agent,
+          onTap: () => push(ServiceQueuePage(api: api, role: 'admin')),
+        ),
+      ],
       'Cocina' => [
         _adminAction(
           title: 'Panel de cocina',
@@ -487,7 +503,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
       'Estadísticas' => [
         _adminAction(
           title: 'Actividad y equipo',
-          subtitle: 'Mesas, entregas, cocina e incidencias de hoy',
+          subtitle: 'Mesas atendidas, entregas y demoras de hoy',
           icon: Icons.groups_outlined,
           onTap: () => push(ShiftPage(api: api)),
         ),
@@ -502,9 +518,15 @@ class _RestaurantPageState extends State<RestaurantPage> {
       _ => [
         _adminAction(
           title: 'Usuarios y perfiles',
-          subtitle: 'Crear accesos para cocina, garzón y caja',
+          subtitle: 'Cuentas, equipo, carta y descuentos',
           icon: Icons.manage_accounts,
           onTap: () => push(UsersPage(api: api)),
+        ),
+        _adminAction(
+          title: 'Equipo de la jornada',
+          subtitle: 'Elegir quién trabaja hoy',
+          icon: Icons.groups_outlined,
+          onTap: () => push(ShiftRosterPage(api: api)),
         ),
         _adminAction(
           title: 'Platos',
@@ -931,20 +953,15 @@ class _RestaurantPageState extends State<RestaurantPage> {
               }),
               if (role == 'admin') ...[
                 PanelActionCard(
-                  icon: Icons.notification_important_outlined,
-                  title: 'Incidencias',
-                  subtitle: 'Ver y resolver reportes del personal',
-                  count: pendingIncidentCount,
+                  icon: Icons.support_agent,
+                  title: 'Atención del restaurante',
+                  subtitle: 'Incidencias, registro, productos agotados y atención al cliente',
+                  count:
+                      pendingIncidentCount +
+                      pendingStockoutCount +
+                      serviceAlertCount,
                   highlightCount: true,
-                  onTap: () => _openAdminShortcut(
-                    ShiftPage(api: api, initialTabIndex: 2),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.groups_outlined,
-                  title: 'Equipo de la jornada',
-                  subtitle: 'Activar o desactivar quién trabaja esta jornada',
-                  onTap: () => _openAdminShortcut(ShiftRosterPage(api: api)),
+                  onTap: () => openAdminSection('Atención del restaurante'),
                 ),
                 LayoutBuilder(
                   builder: (context, constraints) => Wrap(
@@ -965,7 +982,7 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         ),
                         (
                           'Administración',
-                          'Usuarios, carta y descuentos',
+                          'Usuarios, equipo, carta y descuentos',
                           Icons.admin_panel_settings_outlined,
                         ),
                       ])
@@ -980,25 +997,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         ),
                     ],
                   ),
-                ),
-                PanelActionCard(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Revisar productos agotados',
-                  subtitle: 'Abrir la carta y volver a habilitar los productos',
-                  count: pendingStockoutCount,
-                  highlightCount: true,
-                  onTap: () => _openAdminShortcut(
-                    ProductsPage(api: api, onlyUnavailable: true),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.support_agent,
-                  title: 'Atender solicitudes de cocina',
-                  subtitle: 'Revisar los avisos que requieren apoyo del salón',
-                  count: pendingKitchenHelpCount,
-                  highlightCount: true,
-                  onTap: () =>
-                      _openAdminShortcut(KitchenRequestsPage(api: api)),
                 ),
               ] else if (role == 'waiter') ...[
                 PanelActionCard(

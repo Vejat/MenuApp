@@ -469,6 +469,20 @@ async function route(request, response) {
     };
     return { summary, team: members, tables: tables.rows, notes: notes.rows };
   }
+  if (method === 'GET' && path === '/staff/incidents') {
+    const { role } = await staffAccount(request);
+    if (role !== 'admin') throw new ApiError(403, 'Solo administración puede revisar incidencias.');
+    const dayStart = "date_trunc('day', now() AT TIME ZONE 'America/Santiago') AT TIME ZONE 'America/Santiago'";
+    const { rows } = await database.query(
+      `SELECT n.id, n.username, s.role, n.details, n.created_at AS "createdAt",
+        n.resolved_at AS "resolvedAt", n.resolved_by AS "resolvedBy"
+       FROM staff_shift_notes n JOIN staff s USING (username)
+       WHERE n.kind='incident'
+         AND (n.created_at >= ${dayStart} OR n.resolved_at IS NULL)
+       ORDER BY n.created_at DESC, n.username ASC LIMIT 300`,
+    );
+    return { incidents: rows };
+  }
   const incidentRoute = /^\/staff\/incidents\/([1-9][0-9]{0,17})$/.exec(path);
   if (method === 'GET' && incidentRoute) {
     const { role } = await staffAccount(request);
@@ -496,8 +510,8 @@ async function route(request, response) {
   }
   if (method === 'POST' && path === '/staff/incidents') {
     const { username, role } = await staffAccount(request);
-    if (!['waiter', 'kitchen', 'cashier'].includes(role)) {
-      throw new ApiError(403, 'Solo el personal puede registrar incidencias.');
+    if (!['admin', 'waiter', 'kitchen', 'cashier'].includes(role)) {
+      throw new ApiError(403, 'Este perfil no puede registrar incidencias.');
     }
     const { details } = await readBody(request);
     if (typeof details !== 'string' || !details.trim() || details.trim().length > 2000) {

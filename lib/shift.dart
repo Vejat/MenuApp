@@ -4,9 +4,8 @@ import 'api.dart';
 import 'orders.dart';
 
 class ShiftPage extends StatefulWidget {
-  const ShiftPage({super.key, required this.api, this.initialTabIndex = 0});
+  const ShiftPage({super.key, required this.api});
   final Api api;
-  final int initialTabIndex;
 
   @override
   State<ShiftPage> createState() => _ShiftPageState();
@@ -14,41 +13,8 @@ class ShiftPage extends StatefulWidget {
 
 class _ShiftPageState extends State<ShiftPage> {
   late Future<Map<String, dynamic>> data = widget.api.request('/staff/shift');
-  final Set<int> _resolvingIncidents = {};
 
   void reload() => setState(() => data = widget.api.request('/staff/shift'));
-
-  Future<void> resolveIncident(int id) async {
-    if (_resolvingIncidents.contains(id)) return;
-    setState(() => _resolvingIncidents.add(id));
-    try {
-      await widget.api.request('/staff/incidents/$id/resolve', body: {});
-      if (mounted) {
-        reload();
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
-      }
-    } finally {
-      if (mounted) setState(() => _resolvingIncidents.remove(id));
-    }
-  }
-
-  Future<void> openIncident(int id) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => AlertDetailPage(
-          api: widget.api,
-          type: 'staff_incident',
-          id: '$id',
-          role: 'admin',
-        ),
-      ),
-    );
-    if (mounted) reload();
-  }
 
   String time(BuildContext context, Object? value) {
     if (value is! String) return '—';
@@ -368,81 +334,16 @@ class _ShiftPageState extends State<ShiftPage> {
     );
   }
 
-  Widget incidentsTab(BuildContext context, Map<String, dynamic> data) {
-    final notes = (data['notes'] as List).cast<Map<String, dynamic>>();
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        sectionTitle(
-          context,
-          'Incidencias',
-          'Avisos reportados hoy por el personal, ordenados por hora y responsable.',
-        ),
-        if (notes.isEmpty)
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.check_circle_outline),
-              title: Text('No hay incidencias reportadas hoy.'),
-              subtitle: Text(
-                'Los avisos nuevos aparecerán aquí y llegarán como notificación.',
-              ),
-            ),
-          ),
-        for (final note in notes)
-          Builder(
-            builder: (context) {
-              final resolved = note['resolvedAt'] != null;
-              final id = (note['id'] as num).toInt();
-              final resolving = _resolvingIncidents.contains(id);
-              return Card(
-                child: ListTile(
-                  onTap: () => openIncident(id),
-                  leading: Icon(
-                    resolved ? Icons.check_circle_outline : Icons.error_outline,
-                    color: resolved
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.error,
-                  ),
-                  title: Text(note['details'] as String),
-                  subtitle: Text(
-                    '${resolved ? 'RESUELTA · ${note['resolvedBy']}' : 'PENDIENTE'} · ${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
-                  ),
-                  trailing: resolving
-                      ? const SizedBox.square(
-                          dimension: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Checkbox(
-                          value: resolved,
-                          semanticLabel: resolved
-                              ? 'Incidencia resuelta'
-                              : 'Marcar incidencia como resuelta',
-                          onChanged: resolved
-                              ? null
-                              : (value) {
-                                  if (value == true) resolveIncident(id);
-                                },
-                        ),
-                ),
-              );
-            },
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) => DefaultTabController(
-    length: 3,
-    initialIndex: widget.initialTabIndex,
+    length: 2,
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('Actividad y equipo'),
+        title: const Text('Actividad del equipo'),
         bottom: const TabBar(
           tabs: [
             Tab(text: 'Resumen'),
-            Tab(text: 'Equipo'),
-            Tab(text: 'Incidencias'),
+            Tab(text: 'Rendimiento'),
           ],
         ),
         actions: [
@@ -470,11 +371,7 @@ class _ShiftPageState extends State<ShiftPage> {
           }
           final result = snapshot.data!;
           return TabBarView(
-            children: [
-              summaryTab(context, result),
-              teamTab(context, result),
-              incidentsTab(context, result),
-            ],
+            children: [summaryTab(context, result), teamTab(context, result)],
           );
         },
       ),
@@ -606,9 +503,170 @@ class _ShiftRosterPageState extends State<ShiftRosterPage> {
   );
 }
 
-class IncidentReportPage extends StatefulWidget {
-  const IncidentReportPage({super.key, required this.api});
+class IncidentsPage extends StatefulWidget {
+  const IncidentsPage({super.key, required this.api});
+
   final Api api;
+
+  @override
+  State<IncidentsPage> createState() => _IncidentsPageState();
+}
+
+class _IncidentsPageState extends State<IncidentsPage> {
+  late Future<List<Map<String, dynamic>>> incidents = load();
+  final Set<int> resolving = {};
+
+  Future<List<Map<String, dynamic>>> load() async =>
+      ((await widget.api.request('/staff/incidents'))['incidents'] as List)
+          .cast<Map<String, dynamic>>();
+
+  void reload() => setState(() => incidents = load());
+
+  String roleLabel(Object? role) => switch (role) {
+    'admin' => 'Administración',
+    'waiter' => 'Garzón',
+    'kitchen' => 'Cocina',
+    'cashier' => 'Caja',
+    _ => 'Personal',
+  };
+
+  String time(BuildContext context, Object? value) {
+    if (value is! String) return '—';
+    final parsed = DateTime.tryParse(value);
+    if (parsed == null) return '—';
+    return MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(parsed.toLocal()),
+      alwaysUse24HourFormat: true,
+    );
+  }
+
+  Future<void> resolve(int id) async {
+    if (!resolving.add(id)) return;
+    setState(() {});
+    try {
+      await widget.api.request('/staff/incidents/$id/resolve', body: {});
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => resolving.remove(id));
+    }
+  }
+
+  Future<void> openIncident(int id) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AlertDetailPage(
+          api: widget.api,
+          type: 'staff_incident',
+          id: '$id',
+          role: 'admin',
+        ),
+      ),
+    );
+    if (mounted) reload();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Incidencias'),
+      actions: [
+        IconButton(
+          tooltip: 'Actualizar incidencias',
+          onPressed: reload,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: FutureBuilder<List<Map<String, dynamic>>>(
+      future: incidents,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: TextButton.icon(
+              onPressed: reload,
+              icon: const Icon(Icons.refresh),
+              label: Text(apiMessage(snapshot.error)),
+            ),
+          );
+        }
+        final notes = snapshot.data;
+        if (notes == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (notes.isEmpty)
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.check_circle_outline),
+                  title: Text('No hay incidencias por mostrar.'),
+                  subtitle: Text(
+                    'Los reportes nuevos aparecerán en esta lista.',
+                  ),
+                ),
+              ),
+            for (final note in notes)
+              Builder(
+                builder: (context) {
+                  final id = (note['id'] as num).toInt();
+                  final resolved = note['resolvedAt'] != null;
+                  final isResolving = resolving.contains(id);
+                  return Card(
+                    child: ListTile(
+                      onTap: () => openIncident(id),
+                      leading: Icon(
+                        resolved
+                            ? Icons.check_circle_outline
+                            : Icons.error_outline,
+                        color: resolved
+                            ? Theme.of(context).colorScheme.primary
+                            : Theme.of(context).colorScheme.error,
+                      ),
+                      title: Text(note['details'] as String),
+                      subtitle: Text(
+                        '${resolved ? 'RESUELTA · ${note['resolvedBy']}' : 'PENDIENTE'} · ${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
+                      ),
+                      trailing: isResolving
+                          ? const SizedBox.square(
+                              dimension: 24,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Checkbox(
+                              value: resolved,
+                              semanticLabel: resolved
+                                  ? 'Incidencia resuelta'
+                                  : 'Marcar incidencia como resuelta',
+                              onChanged: resolved
+                                  ? null
+                                  : (value) {
+                                      if (value == true) resolve(id);
+                                    },
+                            ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class IncidentReportPage extends StatefulWidget {
+  const IncidentReportPage({
+    super.key,
+    required this.api,
+    this.isAdmin = false,
+  });
+  final Api api;
+  final bool isAdmin;
 
   @override
   State<IncidentReportPage> createState() => _IncidentReportPageState();
@@ -635,9 +693,9 @@ class _IncidentReportPageState extends State<IncidentReportPage> {
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Incidencia enviada. Administración recibió un aviso prioritario.',
+            widget.isAdmin ? 'Incidencia registrada.' : 'Incidencia enviada. Administración recibió un aviso prioritario.',
           ),
         ),
       );
@@ -665,7 +723,9 @@ class _IncidentReportPageState extends State<IncidentReportPage> {
               color: Theme.of(context).colorScheme.onErrorContainer,
             ),
             title: Text(
-              'Administración recibirá una notificación',
+              widget.isAdmin
+                  ? 'La incidencia aparecerá en la lista de seguimiento'
+                  : 'Administración recibirá una notificación',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onErrorContainer,
               ),

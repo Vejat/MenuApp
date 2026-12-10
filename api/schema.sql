@@ -7,6 +7,15 @@ ALTER TABLE staff DROP CONSTRAINT IF EXISTS staff_role_check;
 UPDATE staff SET role = 'waiter' WHERE role = 'staff';
 ALTER TABLE staff ADD CONSTRAINT staff_role_check CHECK (role IN ('admin', 'kitchen', 'waiter', 'cashier'));
 ALTER TABLE staff ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS staff_shift_roster (
+  shift_date date NOT NULL,
+  username text NOT NULL REFERENCES staff,
+  working boolean NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text REFERENCES staff,
+  PRIMARY KEY (shift_date, username)
+);
+CREATE INDEX IF NOT EXISTS staff_shift_roster_date ON staff_shift_roster (shift_date, working);
 CREATE TABLE IF NOT EXISTS dining_tables (
   id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   label text UNIQUE NOT NULL
@@ -41,6 +50,11 @@ WITH waiter_loads AS (
   LEFT JOIN visit_staff_assignments a ON a.username = s.username
   LEFT JOIN visits v ON v.id = a.visit_id AND v.status <> 'closed'
   WHERE s.role = 'waiter' AND s.enabled
+    AND COALESCE((
+      SELECT r.working FROM staff_shift_roster r
+      WHERE r.username = s.username
+        AND r.shift_date = (now() AT TIME ZONE 'America/Santiago')::date
+    ), true)
   GROUP BY s.username
 ), waiter_slots AS (
   SELECT username,

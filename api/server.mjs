@@ -120,13 +120,26 @@ function notifyStaff(type, { id, table, body, visitId = null }) {
       ? (await database.query(
           `SELECT a.username FROM visit_staff_assignments a
            JOIN staff s USING (username)
-           WHERE a.visit_id = $1 AND s.role = 'waiter' AND s.enabled`,
+           LEFT JOIN staff_shift_roster roster ON roster.username=s.username
+             AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+           WHERE a.visit_id = $1 AND s.role = 'waiter' AND s.enabled
+             AND COALESCE(roster.working, true)`,
           [visitId],
+        )).rows.map(row => row.username)
+      : [];
+    const activeRecipients = targetRoles.length
+      ? (await database.query(
+          `SELECT s.username FROM staff s
+           LEFT JOIN staff_shift_roster roster ON roster.username=s.username
+             AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+           WHERE s.enabled AND s.role=ANY($1::text[])
+             AND (s.role='admin' OR COALESCE(roster.working, true))`,
+          [targetRoles],
         )).rows.map(row => row.username)
       : [];
     publishEvent(JSON.stringify({ type, id, table, body }), listener =>
       listener.alerts && !listener.visitId &&
-      (targetRoles.includes(listener.role) || targetWaiters.includes(listener.username)));
+      (activeRecipients.includes(listener.username) || targetWaiters.includes(listener.username)));
     await sendPush(database, 'staff', {
       title: `MenuApp · ${titles[type] ?? 'Aviso'}`,
       body: body ?? `${table ?? 'Restaurante'} · Toca para abrir MenuApp`,
@@ -168,11 +181,20 @@ function bearer(request) {
 
 async function staffAccount(request) {
   const result = await database.query(
-    `SELECT staff.username, role FROM staff_sessions JOIN staff USING (username)
-     WHERE token_hash = $1 AND expires_at > now() AND staff.enabled`, [digest(bearer(request))],
+    `SELECT staff.username, staff.role,
+       COALESCE(roster.working, true) AS "onShift"
+     FROM staff_sessions JOIN staff USING (username)
+     LEFT JOIN staff_shift_roster roster ON roster.username=staff.username
+       AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+     WHERE token_hash = $1 AND expires_at > now() AND staff.enabled`,
+    [digest(bearer(request))],
   );
   if (!result.rowCount) throw new ApiError(401, 'Inicia sesión nuevamente.');
-  return result.rows[0];
+  const account = result.rows[0];
+  if (account.role !== 'admin' && !account.onShift) {
+    throw new ApiError(403, 'Tu perfil no está activado para la jornada de hoy. Contacta a administración.');
+  }
+  return { username: account.username, role: account.role };
 }
 
 async function assignVisitWaiter(client, visitId) {
@@ -190,6 +212,11 @@ async function assignVisitWaiter(client, visitId) {
          SELECT COUNT(*)::integer AS count FROM orders WHERE visit_id=v.id
        ) order_counts ON true
        WHERE s.role='waiter' AND s.enabled
+         AND COALESCE((
+           SELECT roster.working FROM staff_shift_roster roster
+           WHERE roster.username=s.username
+             AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+         ), true)
        GROUP BY s.username
      )
      SELECT username FROM loads
@@ -303,6 +330,64 @@ async function route(request, response) {
     );
     return { ok: true };
   }
+  const shiftRosterRoute = /^\/admin\/shift-roster\/([a-z0-9_.-]{3,64})$/.exec(path);
+  if (method === 'POST' && shiftRosterRoute) {
+    const { username: adminUsername, role } = await staffAccount(request);
+    if (role !== 'admin') throw new ApiError(403, 'Solo administración puede organizar la jornada.');
+    const { working } = await readBody(request);
+    if (typeof working !== 'boolean') throw new ApiError(400, 'Indica si el perfil trabaja en esta jornada.');
+    const username = shiftRosterRoute[1];
+    const result = await transaction(database, async client => {
+      await client.query('SELECT pg_advisory_xact_lock(781204113)');
+      const { rows: staffRows } = await client.query(
+        'SELECT role, enabled FROM staff WHERE username=$1', [username],
+      );
+      if (!staffRows.length) throw new ApiError(404, 'No encontramos ese perfil.');
+      const staff = staffRows[0];
+      if (!staff.enabled) throw new ApiError(409, 'La cuenta está desactivada en Usuarios y perfiles.');
+      if (!['waiter', 'kitchen', 'cashier'].includes(staff.role)) {
+        throw new ApiError(400, 'Solo puedes organizar perfiles de garzón, cocina o caja.');
+      }
+      if (!working && staff.role === 'waiter') {
+        const { rows: activeVisits } = await client.query(
+          `SELECT COUNT(*)::integer AS count
+           FROM visits v JOIN visit_staff_assignments a ON a.visit_id=v.id
+           WHERE a.username=$1 AND v.status <> 'closed'`, [username],
+        );
+        if (activeVisits[0].count > 0) {
+          throw new ApiError(
+            409,
+            `${username} tiene ${activeVisits[0].count} mesas activas. Cierra esas visitas antes de retirarlo de la jornada.`,
+          );
+        }
+      }
+      const { rows } = await client.query(
+        `INSERT INTO staff_shift_roster (shift_date, username, working, updated_by)
+         VALUES ((now() AT TIME ZONE 'America/Santiago')::date, $1, $2, $3)
+         ON CONFLICT (shift_date, username) DO UPDATE
+         SET working=EXCLUDED.working, updated_at=now(), updated_by=EXCLUDED.updated_by
+         RETURNING working`, [username, working, adminUsername],
+      );
+      if (working && staff.role === 'waiter') {
+        const { rows: unassigned } = await client.query(
+          `SELECT v.id FROM visits v
+           WHERE v.status <> 'closed'
+             AND NOT EXISTS (
+               SELECT 1 FROM visit_staff_assignments a WHERE a.visit_id=v.id
+             )
+           ORDER BY v.opened_at, v.id`,
+        );
+        for (const visit of unassigned) await assignVisitWaiter(client, visit.id);
+      }
+      return rows[0];
+    });
+    if (!working) {
+      for (const listener of listeners) {
+        if (listener.username === username) listener.response.end();
+      }
+    }
+    return { username, working: result.working };
+  }
   if (method === 'GET' && path === '/staff/shift') {
     const { role } = await staffAccount(request);
     if (role !== 'admin') throw new ApiError(403, 'Solo administración puede revisar la actividad del equipo.');
@@ -319,7 +404,7 @@ async function route(request, response) {
          ORDER BY d.id`,
       ),
       database.query(
-        `SELECT s.username, s.role,
+        `SELECT s.username, s.role, COALESCE(roster.working, true) AS "onShift",
            COALESCE((SELECT COUNT(DISTINCT v.id)
              FROM visit_staff_assignments a JOIN visits v ON v.id=a.visit_id
              WHERE a.username=s.username AND (
@@ -347,7 +432,10 @@ async function route(request, response) {
            (SELECT AVG(EXTRACT(EPOCH FROM (o.ready_at-o.created_at))::float8)
              FROM orders o WHERE o.ready_by=s.username AND o.ready_at >= ${dayStart}) AS "averagePreparationSeconds"
          FROM staff s
-         WHERE s.enabled AND s.role IN ('waiter', 'kitchen')
+         LEFT JOIN staff_shift_roster roster
+           ON roster.username=s.username
+          AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+         WHERE s.enabled AND s.role IN ('waiter', 'kitchen', 'cashier')
          ORDER BY CASE s.role WHEN 'waiter' THEN 0 ELSE 1 END, s.username`,
       ),
       database.query(
@@ -494,7 +582,13 @@ async function route(request, response) {
     }
     const markSuccess = canAttempt(request.socket.remoteAddress, username.trim());
     if (!markSuccess) throw new ApiError(429, 'Demasiados intentos. Espera unos minutos e intenta de nuevo.');
-    const { rows } = await database.query('SELECT * FROM staff WHERE username = $1 AND enabled', [username.trim()]);
+    const { rows } = await database.query(
+      `SELECT staff.*, COALESCE(roster.working, true) AS "onShift"
+       FROM staff
+       LEFT JOIN staff_shift_roster roster ON roster.username=staff.username
+         AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
+       WHERE staff.username = $1 AND staff.enabled`, [username.trim()],
+    );
     const account = rows[0];
     const role = account?.role === 'staff' ? 'waiter' : account?.role;
     if (!['admin', 'kitchen', 'waiter', 'cashier'].includes(role) || profile !== role) {
@@ -502,6 +596,9 @@ async function route(request, response) {
     }
     if (!verifyPassword(password, account?.password_hash)) {
       throw new ApiError(401, 'Usuario o contraseña incorrectos.');
+    }
+    if (role !== 'admin' && !account.onShift) {
+      throw new ApiError(403, 'Tu perfil no está activado para la jornada de hoy. Contacta a administración.');
     }
     const session = token();
     const { rowCount } = await database.query(

@@ -1389,9 +1389,12 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
           child: ListTile(
             leading: Icon(
               Icons.notification_important_outlined,
-              color: colors.error,
+              color: colors.onErrorContainer,
             ),
-            title: Text('Reportada por ${incident['username']}'),
+            title: Text(
+              'Reportada por ${incident['username']}',
+              style: TextStyle(color: colors.onErrorContainer),
+            ),
             subtitle: Text(
               '${switch (incident['role']) {
                 'kitchen' => 'Cocina',
@@ -1399,6 +1402,9 @@ class _AlertDetailPageState extends State<AlertDetailPage> {
                 'cashier' => 'Caja',
                 _ => 'Personal',
               }} · ${localizations.formatMediumDate(createdAt)} · ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(createdAt), alwaysUse24HourFormat: true)}',
+              style: TextStyle(
+                color: colors.onErrorContainer.withValues(alpha: .82),
+              ),
             ),
           ),
         ),

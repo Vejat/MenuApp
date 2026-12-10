@@ -28,10 +28,13 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
      WHERE audience=$1 AND ($2::text IS NULL OR session_hash=$2)
        AND (($3::text[] IS NULL AND $4::text[] IS NULL) OR EXISTS (
          SELECT 1 FROM staff_sessions JOIN staff USING (username)
+         LEFT JOIN staff_shift_roster roster ON roster.username=staff.username
+           AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
          WHERE staff_sessions.token_hash = push_subscriptions.session_hash
            AND (($3::text[] IS NOT NULL AND staff.role = ANY($3::text[]))
              OR ($4::text[] IS NOT NULL AND staff.username = ANY($4::text[])))
            AND staff.enabled AND staff_sessions.expires_at > now()
+           AND (staff.role='admin' OR COALESCE(roster.working, true))
        ))`,
     [audience, sessionHash, roles, usernames],
   );
@@ -58,7 +61,10 @@ export async function sendPush(database, audience, payload, sessionHash = null, 
        FROM push_mobile_tokens JOIN staff_sessions
          ON staff_sessions.token_hash=push_mobile_tokens.session_hash
        JOIN staff USING (username)
+       LEFT JOIN staff_shift_roster roster ON roster.username=staff.username
+         AND roster.shift_date=(now() AT TIME ZONE 'America/Santiago')::date
        WHERE staff.enabled AND staff_sessions.expires_at>now()
+         AND (staff.role='admin' OR COALESCE(roster.working, true))
          AND (($1::text[] IS NULL AND $2::text[] IS NULL)
            OR ($1::text[] IS NOT NULL AND staff.role=ANY($1::text[]))
            OR ($2::text[] IS NOT NULL AND staff.username=ANY($2::text[])))`,

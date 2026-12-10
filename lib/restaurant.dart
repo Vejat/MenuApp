@@ -976,6 +976,14 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
                 PanelActionCard(
+                  icon: Icons.groups_outlined,
+                  title: 'Equipo de la jornada',
+                  subtitle: 'Organizar quién trabaja hoy y quién queda fuera',
+                  onTap: () => _openAdminShortcut(
+                    ShiftPage(api: api, initialTabIndex: 1),
+                  ),
+                ),
+                PanelActionCard(
                   icon: Icons.inventory_2_outlined,
                   title: 'Revisar productos agotados',
                   subtitle: 'Abrir la carta y volver a habilitar los productos',

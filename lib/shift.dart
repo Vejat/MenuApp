@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'night_theme.dart';
+import 'orders.dart';
 
 class ShiftPage extends StatefulWidget {
   const ShiftPage({super.key, required this.api, this.initialTabIndex = 0});
@@ -13,10 +15,14 @@ class ShiftPage extends StatefulWidget {
 
 class _ShiftPageState extends State<ShiftPage> {
   late Future<Map<String, dynamic>> data = widget.api.request('/staff/shift');
+  final Set<String> _savingStaff = {};
+  final Set<int> _resolvingIncidents = {};
 
   void reload() => setState(() => data = widget.api.request('/staff/shift'));
 
   Future<void> resolveIncident(int id) async {
+    if (_resolvingIncidents.contains(id)) return;
+    setState(() => _resolvingIncidents.add(id));
     try {
       await widget.api.request('/staff/incidents/$id/resolve', body: {});
       if (mounted) {
@@ -27,6 +33,40 @@ class _ShiftPageState extends State<ShiftPage> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(apiMessage(error))));
       }
+    } finally {
+      if (mounted) setState(() => _resolvingIncidents.remove(id));
+    }
+  }
+
+  Future<void> openIncident(int id) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AlertDetailPage(
+          api: widget.api,
+          type: 'staff_incident',
+          id: '$id',
+          role: 'admin',
+        ),
+      ),
+    );
+    if (mounted) reload();
+  }
+
+  Future<void> setStaffWorking(String username, bool working) async {
+    setState(() => _savingStaff.add(username));
+    try {
+      await widget.api.request(
+        '/admin/shift-roster/$username',
+        body: {'working': working},
+      );
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _savingStaff.remove(username));
     }
   }
 
@@ -240,13 +280,19 @@ class _ShiftPageState extends State<ShiftPage> {
   }
 
   Widget memberCard(BuildContext context, Map<String, dynamic> member) {
-    final kitchen = member['role'] == 'kitchen';
+    final role = member['role'] as String?;
+    final kitchen = role == 'kitchen';
+    final waiter = role == 'waiter';
+    final cashier = role == 'cashier';
+    final username = member['username'] as String;
     final tables = (member['tablesServed'] as num? ?? 0).toInt();
     final delivered = (member['deliveredOrders'] as num? ?? 0).toInt();
     final preparedOrders = (member['preparedOrders'] as num? ?? 0).toInt();
     final preparedItems = (member['preparedItems'] as num? ?? 0).toInt();
     final activeTables = (member['activeTables'] as List? ?? const [])
         .cast<String>();
+    final working = member['onShift'] as bool? ?? true;
+    final saving = _savingStaff.contains(username);
     final colors = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
@@ -259,25 +305,29 @@ class _ShiftPageState extends State<ShiftPage> {
                 CircleAvatar(
                   backgroundColor: colors.primaryContainer,
                   foregroundColor: colors.onPrimaryContainer,
-                  child: Icon(
-                    kitchen ? Icons.soup_kitchen : Icons.room_service_outlined,
-                  ),
+                  child: Icon(switch (role) {
+                    'kitchen' => Icons.soup_kitchen,
+                    'cashier' => Icons.point_of_sale,
+                    _ => Icons.room_service_outlined,
+                  }),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    member['username'] as String,
+                    username,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text(kitchen ? 'Cocina' : 'Garzón'),
+                  label: Text(roleLabel(role)),
                 ),
               ],
             ),
             const Divider(height: 22),
-            if ((kitchen ? preparedOrders : tables + delivered) == 0)
+            if (cashier)
+              const Text('Perfil habilitado para tareas de caja.')
+            else if ((kitchen ? preparedOrders : tables + delivered) == 0)
               const Text('Sin actividad registrada hoy.')
             else
               Text(
@@ -286,7 +336,7 @@ class _ShiftPageState extends State<ShiftPage> {
                     : '$tables mesas atendidas · $delivered pedidos entregados · ${duration(member['averageDeliverySeconds'])} hasta entrega',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
-            if (!kitchen && activeTables.isNotEmpty) ...[
+            if (waiter && activeTables.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
                 'Mesas activas',
@@ -301,6 +351,31 @@ class _ShiftPageState extends State<ShiftPage> {
                 ],
               ),
             ],
+            const Divider(height: 22),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: working,
+              onChanged: saving
+                  ? null
+                  : (value) => setStaffWorking(username, value),
+              secondary: saving
+                  ? const SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      working ? Icons.event_available : Icons.event_busy,
+                      color: working ? colors.success : colors.onSurfaceVariant,
+                    ),
+              title: Text(
+                working ? 'Trabaja en esta jornada' : 'Fuera de esta jornada',
+              ),
+              subtitle: Text(
+                working
+                    ? 'Puede iniciar sesión y recibir tareas según su perfil.'
+                    : 'No podrá iniciar sesión durante esta jornada.',
+              ),
+            ),
           ],
         ),
       ),
@@ -311,13 +386,19 @@ class _ShiftPageState extends State<ShiftPage> {
     final members = (data['team'] as List).cast<Map<String, dynamic>>();
     final waiters = members.where((member) => member['role'] == 'waiter');
     final kitchen = members.where((member) => member['role'] == 'kitchen');
+    final cashiers = members.where((member) => member['role'] == 'cashier');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         sectionTitle(
           context,
+          'Jornada de hoy',
+          'Los perfiles habilitados empiezan activos. Apaga a quien no trabaja hoy; mañana se activan de nuevo.',
+        ),
+        sectionTitle(
+          context,
           'Garzones',
-          'Mesas activas, entregas y demora promedio de hoy.',
+          'Mesas atendidas, entregas y disponibilidad para recibir nuevas mesas.',
         ),
         if (waiters.isEmpty)
           const Card(
@@ -336,6 +417,18 @@ class _ShiftPageState extends State<ShiftPage> {
             ),
           ),
         for (final member in kitchen) memberCard(context, member),
+        sectionTitle(
+          context,
+          'Caja',
+          'Perfiles de caja habilitados y participación en esta jornada.',
+        ),
+        if (cashiers.isEmpty)
+          const Card(
+            child: ListTile(
+              title: Text('No hay perfiles de caja habilitados.'),
+            ),
+          ),
+        for (final member in cashiers) memberCard(context, member),
       ],
     );
   }
@@ -364,8 +457,11 @@ class _ShiftPageState extends State<ShiftPage> {
           Builder(
             builder: (context) {
               final resolved = note['resolvedAt'] != null;
+              final id = (note['id'] as num).toInt();
+              final resolving = _resolvingIncidents.contains(id);
               return Card(
                 child: ListTile(
+                  onTap: () => openIncident(id),
                   leading: Icon(
                     resolved ? Icons.check_circle_outline : Icons.error_outline,
                     color: resolved
@@ -376,13 +472,21 @@ class _ShiftPageState extends State<ShiftPage> {
                   subtitle: Text(
                     '${resolved ? 'RESUELTA · ${note['resolvedBy']}' : 'PENDIENTE'} · ${time(context, note['createdAt'])} · ${note['username']} · ${roleLabel(note['role'])}',
                   ),
-                  trailing: resolved
-                      ? null
-                      : IconButton(
-                          tooltip: 'Marcar como resuelta',
-                          icon: const Icon(Icons.check),
-                          onPressed: () =>
-                              resolveIncident((note['id'] as num).toInt()),
+                  trailing: resolving
+                      ? const SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Checkbox(
+                          value: resolved,
+                          semanticLabel: resolved
+                              ? 'Incidencia resuelta'
+                              : 'Marcar incidencia como resuelta',
+                          onChanged: resolved
+                              ? null
+                              : (value) {
+                                  if (value == true) resolveIncident(id);
+                                },
                         ),
                 ),
               );
@@ -496,11 +600,23 @@ class _IncidentReportPageState extends State<IncidentReportPage> {
       children: [
         Card(
           color: Theme.of(context).colorScheme.errorContainer,
-          child: const ListTile(
-            leading: Icon(Icons.notification_important_outlined),
-            title: Text('Administración recibirá una notificación'),
+          child: ListTile(
+            leading: Icon(
+              Icons.notification_important_outlined,
+              color: Theme.of(context).colorScheme.onErrorContainer,
+            ),
+            title: Text(
+              'Administración recibirá una notificación',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
             subtitle: Text(
               'Describe qué pasó, dónde y si requiere atención inmediata.',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onErrorContainer
+                    .withValues(alpha: .82),
+              ),
             ),
           ),
         ),

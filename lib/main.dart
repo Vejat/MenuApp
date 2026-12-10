@@ -159,6 +159,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
   String selectedCode = '';
   int selectedPercent = 0;
   final cart = <int, int>{};
+  final customerNotes = <int, String>{};
   int tab = 0;
   String? selectedCategory;
   bool get reviewing => tab == 3;
@@ -166,6 +167,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
   String? notice;
   String? discountError;
   Map<String, dynamic>? pendingOrder;
+  bool _paymentThanksShown = false;
 
   String get savedCode => summary['code'] as String? ?? '';
   String get code => savedCode.isEmpty ? selectedCode : savedCode;
@@ -182,6 +184,10 @@ class _GuestCatalogState extends State<GuestCatalog> {
     if (widget.api.session == null) return;
     _alerts = widget.api.watchGuestAlerts().listen((alert) {
       if (!mounted) return;
+      if (alert['type'] == 'visit_paid') {
+        unawaited(_showPaymentThanks());
+        return;
+      }
       if (alert['type'] == 'catalog_changed') {
         unawaited(refreshMenuFromKitchen());
         return;
@@ -292,6 +298,90 @@ class _GuestCatalogState extends State<GuestCatalog> {
     });
   }
 
+  Future<void> editCustomerNote(Product product) async {
+    if (loading || pendingOrder != null) return;
+    final id = product['id'] as int;
+    final controller = TextEditingController(text: customerNotes[id] ?? '');
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Indicaciones · ${product['name']}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 5,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            hintText:
+                'Alergia, ingrediente que deseas quitar u otra indicación',
+            helperText: 'Cocina verá esta nota junto al plato.',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          if ((customerNotes[id] ?? '').isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, ''),
+              child: const Text('Quitar nota'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (note == null || !mounted) return;
+    setState(() {
+      if (note.trim().isEmpty) {
+        customerNotes.remove(id);
+      } else {
+        customerNotes[id] = note.trim();
+      }
+    });
+  }
+
+  Future<void> _showPaymentThanks() async {
+    if (_paymentThanksShown || !mounted) return;
+    _paymentThanksShown = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          icon: const Icon(Icons.waving_hand_outlined, size: 36),
+          title: const Text('Gracias por venir'),
+          content: const Text(
+            'Tu pago fue registrado. Esperamos verte pronto.',
+            textAlign: TextAlign.center,
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                widget.api.session = null;
+                Navigator.of(context).pushAndRemoveUntil<void>(
+                  MaterialPageRoute(
+                    builder: (_) => const GuestPage(token: null),
+                  ),
+                  (_) => false,
+                );
+              },
+              child: const Text('Salir'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void selectTab(int value) {
     if (loading || value == tab) return;
     if (value == 3 && pendingOrder == null) {
@@ -323,6 +413,8 @@ class _GuestCatalogState extends State<GuestCatalog> {
             'id': product['id'],
             'quantity': cart[product['id']],
             'price': product['price'],
+            if ((customerNotes[product['id']] ?? '').isNotEmpty)
+              'customerNotes': customerNotes[product['id']],
           },
       ],
     };
@@ -335,6 +427,7 @@ class _GuestCatalogState extends State<GuestCatalog> {
       if (!mounted) return;
       setState(() {
         cart.clear();
+        customerNotes.clear();
         pendingOrder = null;
         tab = 2;
       });
@@ -696,8 +789,39 @@ class _GuestCatalogState extends State<GuestCatalog> {
                             horizontal: 12,
                           ),
                           title: Text(product['name'] as String),
-                          subtitle: Text(
-                            '${clp(product['price'] as int)} c/u · ${clp((product['price'] as int) * cart[product['id']]!)}',
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${clp(product['price'] as int)} c/u · ${clp((product['price'] as int) * cart[product['id']]!)}',
+                              ),
+                              if ((customerNotes[product['id']] ?? '')
+                                  .isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Indicación: ${customerNotes[product['id']]}',
+                                    style: TextStyle(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .error,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              TextButton.icon(
+                                onPressed: loading || pendingOrder != null
+                                    ? null
+                                    : () => editCustomerNote(product),
+                                icon: const Icon(Icons.edit_note_outlined),
+                                label: Text(
+                                  (customerNotes[product['id']] ?? '').isEmpty
+                                      ? 'Añadir indicación para cocina'
+                                      : 'Editar indicación',
+                                ),
+                              ),
+                            ],
                           ),
                           trailing: quantityControls(product),
                         ),

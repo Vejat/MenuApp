@@ -942,7 +942,9 @@ class _KitchenPageState extends State<KitchenPage> {
   Widget _line(Map<String, dynamic> line) {
     final notes = (line['kitchenNotes'] as String? ?? '').trim();
     final allergens = (line['allergens'] as String? ?? '').trim();
-    final attention = notes.isNotEmpty || allergens.isNotEmpty;
+    final customerNotes = (line['customerNotes'] as String? ?? '').trim();
+    final attention =
+        notes.isNotEmpty || allergens.isNotEmpty || customerNotes.isNotEmpty;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -988,6 +990,17 @@ class _KitchenPageState extends State<KitchenPage> {
                 color: Theme.of(context).colorScheme.error,
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+          if (customerNotes.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'INDICACIÓN DEL CLIENTE · $customerNotes',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 15,
+                fontWeight: FontWeight.w900,
               ),
             ),
           ],
@@ -1118,7 +1131,8 @@ class _KitchenPageState extends State<KitchenPage> {
       for (final raw in order['lines'] as List) {
         final line = raw as Map<String, dynamic>;
         final name = line['name'] as String;
-        final key = '${line['id']}:$name';
+        final customerNotes = (line['customerNotes'] as String? ?? '').trim();
+        final key = '${line['id']}:$name:$customerNotes';
         final entry = grouped.putIfAbsent(
           key,
           () => {
@@ -1127,6 +1141,7 @@ class _KitchenPageState extends State<KitchenPage> {
             'firstIndex': orderIndex,
             'kitchenNotes': line['kitchenNotes'] ?? '',
             'allergens': line['allergens'] ?? '',
+            'customerNotes': customerNotes,
           },
         );
         if (orderIndex < (entry['firstIndex'] as int)) {

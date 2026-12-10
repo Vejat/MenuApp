@@ -26,11 +26,19 @@ export async function confirmOrder(database, sessionHash, body) {
   const lines = body.lines.map(line => {
     if (!line || !Number.isInteger(line.id) || line.id < 1 || line.id > 2147483647 ||
         !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99 ||
-        !Number.isInteger(line.price) || line.price < 1 || line.price > 10000000 || ids.has(line.id)) {
+        !Number.isInteger(line.price) || line.price < 1 || line.price > 10000000 || ids.has(line.id) ||
+        (line.customerNotes != null &&
+          (typeof line.customerNotes !== 'string' || line.customerNotes.length > 500))) {
       throw new ApiError(400, 'Revisa las cantidades y precios del carrito.');
     }
     ids.add(line.id);
-    return { id: line.id, quantity: line.quantity, price: line.price };
+    const customerNotes = line.customerNotes?.trim() ?? '';
+    return {
+      id: line.id,
+      quantity: line.quantity,
+      price: line.price,
+      ...(customerNotes ? { customerNotes } : {}),
+    };
   }).sort((a, b) => a.id - b.id);
   const code = normalizeCode(body.code);
   const percent = body.percent ?? 0;
@@ -71,6 +79,7 @@ export async function confirmOrder(database, sessionHash, body) {
         name: product.name,
         kitchenNotes: product.kitchen_notes,
         allergens: product.allergens,
+        customerNotes: line.customerNotes ?? '',
       };
     });
     const total = snapshot.reduce((sum, line) => sum + line.price * line.quantity, 0);

@@ -376,6 +376,21 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
       ((data!['selectedSales'] as Map<String, dynamic>)['count'] as num)
           .toInt();
 
+  Widget _rankLeading(int index) => CircleAvatar(
+    backgroundColor: index == 0 ? Colors.amber.shade200 : null,
+    foregroundColor: index == 0 ? Colors.brown.shade900 : null,
+    child: index == 0
+        ? const Icon(Icons.emoji_events_outlined)
+        : Text('${index + 1}'),
+  );
+
+  Color? _rankSurface(BuildContext context, int index) => index == 0
+      ? Color.alphaBlend(
+          Colors.amber.withValues(alpha: .13),
+          Theme.of(context).colorScheme.surface,
+        )
+      : null;
+
   List<Widget> _sales(BuildContext context) => [
     _SummaryTile(
       title: _periodLabels[period]!,
@@ -409,18 +424,26 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
       points: (data!['trend'] as List).cast<Map<String, dynamic>>(),
       monthly: data!['trendUnit'] == 'month',
     ),
-    const SectionHeading('Medios de pago'),
-    for (final method
-        in (data!['methods'] as List).cast<Map<String, dynamic>>())
-      _MetricCard(
-        label: switch (method['method']) {
-          'cash' => 'Efectivo',
-          'card' => 'Tarjeta',
-          'transfer' => 'Transferencia',
-          _ => 'Otro',
-        },
-        value:
-            '${clp((method['total'] as num).round())} · ${method['count']} cuentas',
+    const SectionHeading('Medios de pago · ranking por venta'),
+    for (var i = 0; i < (data!['methods'] as List).length; i++)
+      Card(
+        color: _rankSurface(context, i),
+        child: ListTile(
+          leading: _rankLeading(i),
+          title: Text(
+            '${i == 0 ? 'TOP 1 · ' : ''}${switch ((data!['methods'] as List)[i]['method']) {
+              'cash' => 'Efectivo',
+              'card' => 'Tarjeta',
+              'transfer' => 'Transferencia',
+              _ => 'Otro',
+            }}',
+          ),
+          subtitle: Text('${(data!['methods'] as List)[i]['count']} cuentas'),
+          trailing: Text(
+            clp(((data!['methods'] as List)[i]['total'] as num).round()),
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+        ),
       ),
     const Card(
       child: Padding(
@@ -439,9 +462,10 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         const Text('Todavía no hay ventas pagadas en este periodo.'),
       for (var i = 0; i < tables.length; i++)
         Card(
+          color: _rankSurface(context, i),
           child: ListTile(
-            leading: CircleAvatar(child: Text('${i + 1}')),
-            title: Text(tables[i]['label'] as String),
+            leading: _rankLeading(i),
+            title: Text('${i == 0 ? 'TOP 1 · ' : ''}${tables[i]['label']}'),
             subtitle: Text(
               '${tables[i]['visits']} visitas pagadas · promedio ${clp((tables[i]['average'] as num).round())}',
             ),
@@ -536,9 +560,10 @@ class _CashierAnalyticsPageState extends State<CashierAnalyticsPage> {
         const Text('Todavía no hay pedidos en este periodo.'),
       for (var i = 0; i < products.length; i++)
         Card(
+          color: _rankSurface(context, i),
           child: ListTile(
-            leading: CircleAvatar(child: Text('${i + 1}')),
-            title: Text(products[i]['name'] as String),
+            leading: _rankLeading(i),
+            title: Text('${i == 0 ? 'TOP 1 · ' : ''}${products[i]['name']}'),
             subtitle: Text('${products[i]['quantity']} unidades pedidas'),
             trailing: Text(
               clp((products[i]['revenue'] as num).round()),

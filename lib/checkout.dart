@@ -79,7 +79,7 @@ class _VisitCheckoutState extends State<VisitCheckout> {
                 Text('Elige cómo pagar', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 4),
                 Text(
-                  'El personal irá a tu mesa a cobrar.',
+                  'El personal irá a tu mesa a cobrar. Puedes cambiarlo antes de pagar.',
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 16),
@@ -330,6 +330,11 @@ class _VisitCheckoutState extends State<VisitCheckout> {
             if (waitingForPayment) ...[
               const SizedBox(height: 14),
               _PaymentOnTheWay(accent: accent, method: method),
+              TextButton.icon(
+                onPressed: busy ? null : chooseMethod,
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Cambiar método de pago'),
+              ),
             ],
             if (callId != null)
               const Padding(

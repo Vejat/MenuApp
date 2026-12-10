@@ -102,7 +102,9 @@ const methods = { transfer: 'Transferencia', cash: 'Efectivo', card: 'Tarjeta' }
 export function guestAction(database, sessionHash, action, body) {
   return transaction(database, async client => {
     const visit = await guestVisit(client, sessionHash, true);
-    if (visit.status === 'paid') throw new ApiError(409, 'La cuenta ya está pagada.');
+    if (visit.status === 'paid' || visit.status === 'closed') {
+      throw new ApiError(409, 'La cuenta ya está pagada.');
+    }
     if (action === 'call') {
       const { rows } = await client.query(
         `INSERT INTO waiter_calls (visit_id) VALUES ($1)
@@ -115,6 +117,9 @@ export function guestAction(database, sessionHash, action, body) {
       }
       const [summary] = await visitSummary(client, visit.id);
       if (!summary.orderCount) throw new ApiError(409, 'La mesa aún no tiene pedidos.');
+      if (!['open', 'bill_requested'].includes(visit.status)) {
+        throw new ApiError(409, 'No se puede cambiar el método de pago en este estado.');
+      }
       await client.query(
         "UPDATE visits SET status = 'bill_requested', bill_method = $2, bill_total = $3, bill_requested_at = now() WHERE id = $1",
         [visit.id, body.method, summary.total],

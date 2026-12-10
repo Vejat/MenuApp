@@ -69,7 +69,7 @@ function notifyStaff(type, { id, table, body, visitId = null }) {
     order_ready_for_pickup: ['waiter'],
     order_unready: ['waiter'],
     bill_requested: ['admin', 'cashier', 'waiter'],
-    waiter_called: ['admin', 'waiter'],
+    waiter_called: ['waiter'],
     payment_confirmed: ['admin', 'cashier'],
     kitchen_help: ['admin', 'waiter'],
     product_unavailable: ['admin', 'waiter'],
@@ -766,6 +766,13 @@ async function route(request, response) {
     if (payment && action.toLowerCase() === 'reopen') notifyStaff('bill_reopened', {
       ...payment, body: `${payment.table} · ${payment.actor} reabrió la cuenta.`,
     });
+    if (payment?.total != null && action.toLowerCase() === 'pay') {
+      await notifyGuests(
+        visitId, 'visit_paid', visitId, 'Gracias por venir',
+        'El pago fue registrado. Esperamos verte pronto.', 'notice',
+        [180, 80, 180], `visit-paid-${visitId}`,
+      );
+    }
     if (action.toLowerCase() === 'pay') publishClose(visitId);
     else notifyOrders(visitId);
     return {};

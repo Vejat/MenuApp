@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
-import 'night_theme.dart';
 import 'orders.dart';
 
 class ShiftPage extends StatefulWidget {
@@ -15,7 +14,6 @@ class ShiftPage extends StatefulWidget {
 
 class _ShiftPageState extends State<ShiftPage> {
   late Future<Map<String, dynamic>> data = widget.api.request('/staff/shift');
-  final Set<String> _savingStaff = {};
   final Set<int> _resolvingIncidents = {};
 
   void reload() => setState(() => data = widget.api.request('/staff/shift'));
@@ -50,24 +48,6 @@ class _ShiftPageState extends State<ShiftPage> {
       ),
     );
     if (mounted) reload();
-  }
-
-  Future<void> setStaffWorking(String username, bool working) async {
-    setState(() => _savingStaff.add(username));
-    try {
-      await widget.api.request(
-        '/admin/shift-roster/$username',
-        body: {'working': working},
-      );
-      if (mounted) reload();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
-      }
-    } finally {
-      if (mounted) setState(() => _savingStaff.remove(username));
-    }
   }
 
   String time(BuildContext context, Object? value) {
@@ -291,8 +271,6 @@ class _ShiftPageState extends State<ShiftPage> {
     final preparedItems = (member['preparedItems'] as num? ?? 0).toInt();
     final activeTables = (member['activeTables'] as List? ?? const [])
         .cast<String>();
-    final working = member['onShift'] as bool? ?? true;
-    final saving = _savingStaff.contains(username);
     final colors = Theme.of(context).colorScheme;
     return Card(
       child: Padding(
@@ -351,31 +329,6 @@ class _ShiftPageState extends State<ShiftPage> {
                 ],
               ),
             ],
-            const Divider(height: 22),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: working,
-              onChanged: saving
-                  ? null
-                  : (value) => setStaffWorking(username, value),
-              secondary: saving
-                  ? const SizedBox.square(
-                      dimension: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      working ? Icons.event_available : Icons.event_busy,
-                      color: working ? colors.success : colors.onSurfaceVariant,
-                    ),
-              title: Text(
-                working ? 'Trabaja en esta jornada' : 'Fuera de esta jornada',
-              ),
-              subtitle: Text(
-                working
-                    ? 'Puede iniciar sesión y recibir tareas según su perfil.'
-                    : 'No podrá iniciar sesión durante esta jornada.',
-              ),
-            ),
           ],
         ),
       ),
@@ -386,19 +339,13 @@ class _ShiftPageState extends State<ShiftPage> {
     final members = (data['team'] as List).cast<Map<String, dynamic>>();
     final waiters = members.where((member) => member['role'] == 'waiter');
     final kitchen = members.where((member) => member['role'] == 'kitchen');
-    final cashiers = members.where((member) => member['role'] == 'cashier');
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         sectionTitle(
           context,
-          'Jornada de hoy',
-          'Los perfiles habilitados empiezan activos. Apaga a quien no trabaja hoy; mañana se activan de nuevo.',
-        ),
-        sectionTitle(
-          context,
           'Garzones',
-          'Mesas atendidas, entregas y disponibilidad para recibir nuevas mesas.',
+          'Mesas activas, entregas y demora promedio de hoy.',
         ),
         if (waiters.isEmpty)
           const Card(
@@ -417,18 +364,6 @@ class _ShiftPageState extends State<ShiftPage> {
             ),
           ),
         for (final member in kitchen) memberCard(context, member),
-        sectionTitle(
-          context,
-          'Caja',
-          'Perfiles de caja habilitados y participación en esta jornada.',
-        ),
-        if (cashiers.isEmpty)
-          const Card(
-            child: ListTile(
-              title: Text('No hay perfiles de caja habilitados.'),
-            ),
-          ),
-        for (final member in cashiers) memberCard(context, member),
       ],
     );
   }
@@ -539,6 +474,130 @@ class _ShiftPageState extends State<ShiftPage> {
               summaryTab(context, result),
               teamTab(context, result),
               incidentsTab(context, result),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class ShiftRosterPage extends StatefulWidget {
+  const ShiftRosterPage({super.key, required this.api});
+
+  final Api api;
+
+  @override
+  State<ShiftRosterPage> createState() => _ShiftRosterPageState();
+}
+
+class _ShiftRosterPageState extends State<ShiftRosterPage> {
+  late Future<List<Map<String, dynamic>>> roster = load();
+  final Set<String> saving = {};
+
+  Future<List<Map<String, dynamic>>> load() async =>
+      ((await widget.api.request('/staff/shift'))['team'] as List)
+          .cast<Map<String, dynamic>>();
+
+  void reload() => setState(() => roster = load());
+
+  String roleLabel(Object? role) => switch (role) {
+    'waiter' => 'Garzón',
+    'kitchen' => 'Cocina',
+    'cashier' => 'Caja',
+    _ => 'Personal',
+  };
+
+  IconData roleIcon(Object? role) => switch (role) {
+    'waiter' => Icons.room_service_outlined,
+    'kitchen' => Icons.soup_kitchen,
+    'cashier' => Icons.point_of_sale,
+    _ => Icons.person_outline,
+  };
+
+  Future<void> setWorking(String username, bool working) async {
+    setState(() => saving.add(username));
+    try {
+      await widget.api.request(
+        '/admin/shift-roster/$username',
+        body: {'working': working},
+      );
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    } finally {
+      if (mounted) setState(() => saving.remove(username));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+    length: 1,
+    child: Scaffold(
+      appBar: AppBar(
+        title: const Text('Equipo de la jornada'),
+        bottom: const TabBar(tabs: [Tab(text: 'Equipo')]),
+        actions: [
+          IconButton(
+            tooltip: 'Actualizar equipo',
+            onPressed: reload,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: roster,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: TextButton.icon(
+                onPressed: reload,
+                icon: const Icon(Icons.refresh),
+                label: Text(apiMessage(snapshot.error)),
+              ),
+            );
+          }
+          final members = snapshot.data;
+          if (members == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return TabBarView(
+            children: [
+              ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (members.isEmpty)
+                    const Card(
+                      child: ListTile(
+                        title: Text('No hay perfiles habilitados.'),
+                      ),
+                    ),
+                  for (final member in members)
+                    Builder(
+                      builder: (context) {
+                        final username = member['username'] as String;
+                        final working = member['onShift'] as bool? ?? true;
+                        final isSaving = saving.contains(username);
+                        return Card(
+                          child: SwitchListTile(
+                            secondary: Icon(roleIcon(member['role'])),
+                            title: Text(username),
+                            subtitle: Text(
+                              '${roleLabel(member['role'])} · ${working ? 'Trabaja hoy' : 'No trabaja hoy'}',
+                            ),
+                            value: working,
+                            onChanged: isSaving
+                                ? null
+                                : (value) => setWorking(username, value),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ],
           );
         },

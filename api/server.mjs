@@ -516,7 +516,7 @@ async function route(request, response) {
     });
     return { incident: rows[0] };
   }
-  if (path === '/admin/users' || /^\/admin\/users\/[a-z0-9_.-]{3,64}\/(reset|disable)$/.test(path)) {
+  if (path === '/admin/users' || /^\/admin\/users\/[a-z0-9_.-]{3,64}\/(reset|disable|enable)$/.test(path)) {
     const { role } = await staffAccount(request);
     if (role !== 'admin') throw new ApiError(403, 'Solo administración puede gestionar usuarios.');
     if (method === 'GET' && path === '/admin/users') {
@@ -541,7 +541,7 @@ async function route(request, response) {
       }
       return { username, role: newRole };
     }
-    const match = /^\/admin\/users\/([a-z0-9_.-]{3,64})\/(reset|disable)$/.exec(path);
+    const match = /^\/admin\/users\/([a-z0-9_.-]{3,64})\/(reset|disable|enable)$/.exec(path);
     if (method === 'POST' && match) {
       const [, username, action] = match;
       if (username === 'admin' && action === 'disable') {
@@ -557,6 +557,8 @@ async function route(request, response) {
       }
       const result = action === 'reset'
         ? await database.query('UPDATE staff SET password_hash=$2, enabled=true WHERE username=$1', [username, passwordHash(password)])
+        : action === 'enable'
+        ? await database.query('UPDATE staff SET enabled=true WHERE username=$1', [username])
         : await database.query('UPDATE staff SET enabled=false WHERE username=$1', [username]);
       if (!result.rowCount) throw new ApiError(404, 'No encontramos ese usuario.');
       if (action === 'reset') {
@@ -564,7 +566,7 @@ async function route(request, response) {
           'DELETE FROM staff_sessions WHERE username=$1 AND token_hash<>$2',
           [username, digest(bearer(request))],
         );
-      } else {
+      } else if (action === 'disable') {
         await database.query('DELETE FROM staff_sessions WHERE username=$1', [username]);
       }
       return { username };

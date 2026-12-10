@@ -250,9 +250,19 @@ class _UsersPageState extends State<UsersPage> {
     return null;
   }
 
-  Future<void> disable(String username) async {
-    await widget.api.request('/admin/users/$username/disable', body: {});
-    reload();
+  Future<void> setAccountEnabled(String username, bool enabled) async {
+    try {
+      await widget.api.request(
+        '/admin/users/$username/${enabled ? 'enable' : 'disable'}',
+        body: {},
+      );
+      if (mounted) reload();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(apiMessage(error))));
+      }
+    }
   }
 
   @override
@@ -286,12 +296,18 @@ class _UsersPageState extends State<UsersPage> {
                   leading: Icon(_icons[user['role']] ?? Icons.person),
                   title: Text(user['username'] as String),
                   subtitle: Text(
-                    '${_roles[user['role']]} · ${user['enabled'] ? 'Activo' : 'Desactivado'}',
+                    '${_roles[user['role']]} · ${user['enabled'] ? 'Cuenta habilitada' : 'Cuenta desactivada'}',
                   ),
                   trailing: PopupMenuButton<String>(
-                    onSelected: (value) => value == 'reset'
-                        ? reset(user['username'])
-                        : disable(user['username']),
+                    onSelected: (value) {
+                      if (value == 'reset') reset(user['username']);
+                      if (value == 'enable') {
+                        setAccountEnabled(user['username'], true);
+                      }
+                      if (value == 'disable') {
+                        setAccountEnabled(user['username'], false);
+                      }
+                    },
                     itemBuilder: (_) => [
                       const PopupMenuItem(
                         value: 'reset',
@@ -301,7 +317,13 @@ class _UsersPageState extends State<UsersPage> {
                           user['enabled'] == true)
                         const PopupMenuItem(
                           value: 'disable',
-                          child: Text('Desactivar'),
+                          child: Text('Desactivar cuenta'),
+                        ),
+                      if (user['username'] != 'admin' &&
+                          user['enabled'] == false)
+                        const PopupMenuItem(
+                          value: 'enable',
+                          child: Text('Activar cuenta'),
                         ),
                     ],
                   ),

@@ -930,6 +930,22 @@ class _RestaurantPageState extends State<RestaurantPage> {
                 _ => 'Panel de garzón',
               }),
               if (role == 'admin') ...[
+                PanelActionCard(
+                  icon: Icons.notification_important_outlined,
+                  title: 'Incidencias',
+                  subtitle: 'Ver y resolver reportes del personal',
+                  count: pendingIncidentCount,
+                  highlightCount: true,
+                  onTap: () => _openAdminShortcut(
+                    ShiftPage(api: api, initialTabIndex: 2),
+                  ),
+                ),
+                PanelActionCard(
+                  icon: Icons.groups_outlined,
+                  title: 'Equipo de la jornada',
+                  subtitle: 'Activar o desactivar quién trabaja esta jornada',
+                  onTap: () => _openAdminShortcut(ShiftRosterPage(api: api)),
+                ),
                 LayoutBuilder(
                   builder: (context, constraints) => Wrap(
                     spacing: 12,
@@ -963,24 +979,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                           ),
                         ),
                     ],
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.notification_important_outlined,
-                  title: 'Resolver incidencias',
-                  subtitle: 'Abrir los reportes pendientes del personal',
-                  count: pendingIncidentCount,
-                  highlightCount: true,
-                  onTap: () => _openAdminShortcut(
-                    ShiftPage(api: api, initialTabIndex: 2),
-                  ),
-                ),
-                PanelActionCard(
-                  icon: Icons.groups_outlined,
-                  title: 'Equipo de la jornada',
-                  subtitle: 'Organizar quién trabaja hoy y quién queda fuera',
-                  onTap: () => _openAdminShortcut(
-                    ShiftPage(api: api, initialTabIndex: 1),
                   ),
                 ),
                 PanelActionCard(

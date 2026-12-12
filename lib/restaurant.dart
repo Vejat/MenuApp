@@ -967,6 +967,38 @@ class _RestaurantPageState extends State<RestaurantPage> {
                         ),
                       ),
                     ] else if (role == 'waiter') ...[
+                      Row(
+                        children: [
+                          _Shortcut(
+                            icon: Icons.table_restaurant_outlined,
+                            label: 'Todas',
+                            onTap: busy ? null : startTables,
+                          ),
+                          const SizedBox(width: 8),
+                          _Shortcut(
+                            icon: Icons.account_balance_wallet_outlined,
+                            label: 'Cuentas',
+                            onTap: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(
+                                builder: (_) => OrdersPage(
+                                  api: api,
+                                  staff: true,
+                                  account: true,
+                                  role: role,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _Shortcut(
+                            icon: Icons.soup_kitchen_outlined,
+                            label: 'Cocina',
+                            count: kitchenAlertCount,
+                            onTap: openKitchenRequests,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
                       if (!tables.any(_isMine))
                         const Card(
                           child: ListTile(
@@ -977,39 +1009,6 @@ class _RestaurantPageState extends State<RestaurantPage> {
                           ),
                         ),
                       ...tables.where(_isMine).map(tableTile),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: busy ? null : startTables,
-                            icon: const Icon(Icons.table_restaurant_outlined),
-                            label: const Text('Ver todas las mesas'),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => Navigator.of(context).push<void>(
-                              MaterialPageRoute(
-                                builder: (_) => OrdersPage(
-                                  api: api,
-                                  staff: true,
-                                  account: true,
-                                  role: role,
-                                ),
-                              ),
-                            ),
-                            icon: const Icon(
-                              Icons.account_balance_wallet_outlined,
-                            ),
-                            label: const Text('Cuentas'),
-                          ),
-                          TextButton.icon(
-                            onPressed: openKitchenRequests,
-                            icon: const Icon(Icons.support_agent),
-                            label: const Text('Solicitudes de cocina'),
-                          ),
-                        ],
-                      ),
                     ] else if (role == 'cashier') ...[
                       PanelActionCard(
                         icon: Icons.point_of_sale_outlined,
@@ -1318,4 +1317,65 @@ class CashierPanelPage extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.count = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Expanded(
+      child: Material(
+        color: colors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+            child: Column(
+              children: [
+                Badge(
+                  isLabelVisible: count > 0,
+                  label: Text('$count'),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: colors.secondaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(icon, color: colors.secondary, size: 22),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.labelLarge,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

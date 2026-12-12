@@ -686,7 +686,7 @@ class _KitchenPageState extends State<KitchenPage> {
                   : _lane(
                       title: 'POR PREPARAR',
                       count: cooking.length,
-                      empty: 'Sin pedidos por preparar.',
+                      empty: 'Todo al día. Los pedidos nuevos aparecerán aquí.',
                       grid: true,
                       children: [for (final order in cooking) _ticket(order)],
                     );
@@ -761,80 +761,46 @@ class _KitchenPageState extends State<KitchenPage> {
           (o) => elapsed(o['createdAt']) >= Duration(minutes: lateAfterMinutes),
         )
         .length;
-    Widget tile(String label, int count, Color color, IconData icon) =>
-        Expanded(
-          child: Card(
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(icon, color: count > 0 ? color : colors.outline),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '$count',
-                          style: TextStyle(
-                            fontSize: 28,
-                            height: 1,
-                            fontWeight: FontWeight.w900,
-                            color: count > 0 ? color : colors.onSurfaceVariant,
-                          ),
-                        ),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    Widget pill(String label, int count, Color color) => Container(
+      padding: const EdgeInsets.fromLTRB(6, 6, 14, 6),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              tile('En cola', queued, colors.primary, Icons.receipt_long),
-              tile(
-                'Preparando',
-                cooking.length - queued,
-                colors.preparing,
-                Icons.local_fire_department_outlined,
-              ),
-              tile(
-                'Por retirar',
-                ready,
-                colors.success,
-                Icons.room_service_outlined,
-              ),
-            ],
-          ),
-          if (late > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-              child: Text(
-                late == 1
-                    ? '1 pedido lleva más de $lateAfterMinutes min'
-                    : '$late pedidos llevan más de $lateAfterMinutes min',
-                style: TextStyle(
-                  color: colors.error,
-                  fontWeight: FontWeight.w800,
-                ),
+          Container(
+            constraints: const BoxConstraints(minWidth: 30),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: count > 0 ? color : colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              '$count',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 16,
+                color: count > 0 ? colors.surface : colors.onSurfaceVariant,
               ),
             ),
+          ),
+          const SizedBox(width: 8),
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        pill('En cola', queued, colors.primary),
+        pill('Preparando', cooking.length - queued, colors.preparing),
+        pill('Por retirar', ready, colors.success),
+        if (late > 0) pill('Atrasados', late, colors.error),
+      ],
     );
   }
 
@@ -866,16 +832,31 @@ class _KitchenPageState extends State<KitchenPage> {
         ),
       ),
       if (children.isEmpty)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              empty,
-              style: TextStyle(
-                fontSize: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
             ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                grid ? Icons.restaurant : Icons.room_service_outlined,
+                size: 40,
+                color: Theme.of(context).colorScheme.outline,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                empty,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ),
         )
       else if (grid)
@@ -920,6 +901,29 @@ class _KitchenPageState extends State<KitchenPage> {
     ),
   );
 
+  // Comanda de papel: se lee igual de bien en modo noche y día.
+  static const _paper = Color(0xfffbf6ea);
+  static const _ink = Color(0xff1f1c17);
+  static const _faded = Color(0xff6f6758);
+  static const _rule = Color(0xffd8cfbc);
+  static const _amber = Color(0xffc26a00);
+  static const _red = Color(0xffc62828);
+  static const _calm = Color(0xff4f7a3a);
+
+  Widget _dashes() => LayoutBuilder(
+    builder: (context, box) => Row(
+      children: List.generate(
+        (box.maxWidth / 9).floor(),
+        (_) => Container(
+          width: 5,
+          height: 1.5,
+          margin: const EdgeInsets.only(right: 4),
+          color: _rule,
+        ),
+      ),
+    ),
+  );
+
   Widget _ticket(Map<String, dynamic> order) {
     final id = order['id'] as int;
     final received = order['status'] == 'received';
@@ -930,210 +934,302 @@ class _KitchenPageState extends State<KitchenPage> {
     final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
     final isNew = newOrderIds.contains(id);
     final colors = Theme.of(context).colorScheme;
-    final band = overdue
-        ? colors.error
+    final urgency = overdue
+        ? _red
         : nearLimit
-        ? colors.warning
-        : colors.surfaceContainerHighest;
-    final onBand = overdue
-        ? colors.onError
-        : nearLimit
-        ? Colors.black
-        : colors.onSurface;
+        ? _amber
+        : _calm;
     final waiter = order['assignedWaiter'];
     final time = MaterialLocalizations.of(context).formatTimeOfDay(
       TimeOfDay.fromDateTime(timeValue(order['createdAt'])),
       alwaysUse24HourFormat: true,
     );
-    return Card(
-      margin: EdgeInsets.zero,
+    final busy = busyOrders.contains(id);
+    final ticket = Container(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: isNew ? colors.primary : colors.outlineVariant,
-          width: isNew ? 2.5 : 1,
-        ),
+      decoration: BoxDecoration(
+        color: _paper,
+        borderRadius: BorderRadius.circular(14),
+        border: isNew ? Border.all(color: colors.primary, width: 3) : null,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          Container(
-            color: band,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            child: Row(
-              children: [
-                Text(
-                  '#$id',
-                  style: TextStyle(
-                    color: onBand,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    height: 1,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    order['table'] as String,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: onBand,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
+          Padding(
+            padding: const EdgeInsets.only(left: 7),
+            child: Builder(
+              builder: (context) => Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            order['table'] as String,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _ink,
+                              fontSize: 22,
+                              height: 1.1,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: overdue || nearLimit
+                                ? urgency
+                                : urgency.withValues(alpha: .14),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer_outlined,
+                                size: 16,
+                                color: overdue || nearLimit
+                                    ? Colors.white
+                                    : urgency,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                elapsedLabel(age),
+                                style: TextStyle(
+                                  color: overdue || nearLimit
+                                      ? Colors.white
+                                      : urgency,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            [
+                              '#$id',
+                              time,
+                              if (waiter is String && waiter.isNotEmpty) waiter,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: _faded),
+                          ),
+                        ),
+                        if (isNew)
+                          _tag('NUEVO', colors.primary, colors.onPrimary)
+                        else if (!received)
+                          _tag(
+                            'EN PREPARACIÓN',
+                            const Color(0xff5b3fa0),
+                            Colors.white,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _dashes(),
+                    const SizedBox(height: 10),
+                    for (final line in lines) _line(line),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(54),
+                              backgroundColor: received
+                                  ? _ink
+                                  : const Color(0xff2e7d32),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: .5,
+                              ),
+                            ),
+                            onPressed: busy ? null : () => advance(order),
+                            icon: Icon(
+                              received
+                                  ? Icons.local_fire_department
+                                  : Icons.check_circle,
+                              size: 24,
+                            ),
+                            label: Text(
+                              busy
+                                  ? 'ACTUALIZANDO…'
+                                  : received
+                                  ? 'EMPEZAR'
+                                  : 'LISTO',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: 'Pedir apoyo con este pedido',
+                          style: IconButton.styleFrom(
+                            minimumSize: const Size(54, 54),
+                            foregroundColor: _ink,
+                            side: const BorderSide(color: _rule, width: 1.5),
+                          ),
+                          onPressed: sendingHelp
+                              ? null
+                              : () => callStaff(orderId: id),
+                          icon: const Icon(Icons.support_agent),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                Icon(Icons.timer_outlined, size: 18, color: onBand),
-                const SizedBox(width: 4),
-                Text(
-                  elapsedLabel(age),
-                  style: TextStyle(
-                    color: onBand,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 6, 0),
-            child: Row(
-              children: [
-                StatusLabel(
-                  isNew
-                      ? 'NUEVO'
-                      : received
-                      ? 'EN COLA'
-                      : 'PREPARANDO',
-                  color: received ? colors.primary : colors.preparing,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    waiter is String ? '$time · $waiter' : time,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colors.onSurfaceVariant),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Pedir apoyo con este pedido',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: sendingHelp ? null : () => callStaff(orderId: id),
-                  icon: const Icon(Icons.support_agent),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Divider(height: 14),
-                for (final line in lines) _line(line),
-                const SizedBox(height: 10),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(56),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    textStyle: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  onPressed: busyOrders.contains(id)
-                      ? null
-                      : () => advance(order),
-                  icon: Icon(
-                    received ? Icons.play_arrow : Icons.check_circle_outline,
-                    size: 28,
-                  ),
-                  label: Text(
-                    busyOrders.contains(id)
-                        ? 'ACTUALIZANDO…'
-                        : received
-                        ? 'EMPEZAR'
-                        : 'MARCAR LISTO',
-                  ),
-                ),
-              ],
-            ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 7,
+            child: ColoredBox(color: urgency),
           ),
         ],
       ),
     );
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('ticket-$id'),
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) => Opacity(
+        opacity: value,
+        child: Transform.translate(
+          offset: Offset(0, 24 * (1 - value)),
+          child: child,
+        ),
+      ),
+      child: ticket,
+    );
   }
+
+  Widget _tag(String text, Color background, Color foreground) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: foreground,
+        fontSize: 11,
+        fontWeight: FontWeight.w900,
+        letterSpacing: .6,
+      ),
+    ),
+  );
 
   Widget _line(Map<String, dynamic> line) {
     final notes = (line['kitchenNotes'] as String? ?? '').trim();
     final allergens = (line['allergens'] as String? ?? '').trim();
     final customerNotes = (line['customerNotes'] as String? ?? '').trim();
-    final attention =
-        notes.isNotEmpty || allergens.isNotEmpty || customerNotes.isNotEmpty;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    Widget note(IconData icon, String text, Color color) => Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: attention
-            ? Theme.of(context).colorScheme.secondaryContainer
-            : Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(10),
-        border: attention
-            ? Border.all(
-                color: Theme.of(context).colorScheme.warning,
-                width: 1.5,
-              )
-            : null,
+        color: color.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(left: BorderSide(color: color, width: 3)),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${line['quantity']} × ${line['name']}',
-            style: TextStyle(
-              fontSize: 21,
-              height: 1.15,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          if (notes.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'PREPARACIÓN · $notes',
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
               style: TextStyle(
-                color: Theme.of(context).colorScheme.warning,
+                color: color,
                 fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-          if (allergens.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              'ALÉRGENOS INFORMADOS · $allergens',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 14,
                 fontWeight: FontWeight.w800,
               ),
             ),
-          ],
-          if (customerNotes.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'INDICACIÓN · $customerNotes',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
-                fontSize: 15,
+          ),
+        ],
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: _ink,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Text(
+              '${line['quantity']}',
+              style: const TextStyle(
+                color: _paper,
+                fontSize: 18,
                 fontWeight: FontWeight.w900,
               ),
             ),
-          ],
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    line['name'] as String,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 19,
+                      height: 1.2,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (notes.isNotEmpty)
+                  note(Icons.restaurant_menu, notes, _amber),
+                if (customerNotes.isNotEmpty)
+                  note(Icons.chat_bubble_outline, customerNotes, _red),
+                if (allergens.isNotEmpty)
+                  note(
+                    Icons.warning_amber_rounded,
+                    'Alérgenos: $allergens',
+                    _red,
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1144,108 +1240,65 @@ class _KitchenPageState extends State<KitchenPage> {
     final since = elapsed(order['readyAt']);
     final waiting = since >= const Duration(minutes: 4);
     final canUndo = since <= const Duration(seconds: 30);
+    final colors = Theme.of(context).colorScheme;
+    final accent = waiting ? colors.warning : colors.success;
+    final waiter = order['assignedWaiter'];
+    final lines = (order['lines'] as List).cast<Map<String, dynamic>>();
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: waiting
-              ? Theme.of(context).colorScheme.warning
-              : Theme.of(context).colorScheme.primary,
-          width: 1.5,
-        ),
+        side: BorderSide(color: accent.withValues(alpha: .6)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Row(
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.room_service_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 28,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    '#$id · ${order['table']}',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-                  ),
-                ),
-                Text(
-                  waiting ? 'RETIRO ATRASADO' : 'LISTO',
-                  style: TextStyle(
-                    color: waiting
-                        ? Theme.of(context).colorScheme.warning
-                        : Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: accent.withValues(alpha: .18),
+              child: Icon(Icons.check, color: accent),
             ),
-            const SizedBox(height: 7),
-            Text(
-              'Esperando retiro ${elapsedLabel(since)}',
-              style: TextStyle(
-                color: waiting
-                    ? Theme.of(context).colorScheme.warning
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
-                fontSize: 15,
-                fontWeight: waiting ? FontWeight.w800 : FontWeight.normal,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    order['table'] as String,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    [
+                      '#$id',
+                      if (waiter is String && waiter.isNotEmpty) waiter,
+                      lines
+                          .map((l) => '${l['quantity']}× ${l['name']}')
+                          .join(', '),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                ],
               ),
             ),
-            if (order['assignedWaiter'] is String &&
-                (order['assignedWaiter'] as String).isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.delivery_dining_outlined,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'GARZÓN QUE ENTREGA · ${order['assignedWaiter']}',
-                        style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onPrimaryContainer,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 7),
-            for (final line
-                in (order['lines'] as List).cast<Map<String, dynamic>>())
-              Text(
-                '${line['quantity']} × ${line['name']}',
-                style: TextStyle(fontSize: 16),
-              ),
+            const SizedBox(width: 8),
             if (canUndo)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: busyOrders.contains(id)
-                      ? null
-                      : () => undoReady(id),
-                  icon: const Icon(Icons.undo),
-                  label: Text('Deshacer “Listo” · ${30 - since.inSeconds}s'),
+              TextButton(
+                onPressed: busyOrders.contains(id) ? null : () => undoReady(id),
+                child: Text('Deshacer ${30 - since.inSeconds}s'),
+              )
+            else
+              Text(
+                elapsedLabel(since),
+                style: TextStyle(
+                  color: accent,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 16,
                 ),
               ),
           ],

@@ -676,7 +676,7 @@ class _KitchenPageState extends State<KitchenPage> {
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 900;
               final readyLane = _lane(
-                title: 'LISTOS · RETIRO',
+                title: 'LISTOS',
                 count: ready.length,
                 empty: 'Los platos listos aparecerán aquí.',
                 children: [for (final order in ready) _readyTicket(order)],
@@ -684,7 +684,7 @@ class _KitchenPageState extends State<KitchenPage> {
               final mainLane = batching
                   ? _batchLane(cooking)
                   : _lane(
-                      title: 'POR PREPARAR · MÁS ANTIGUO PRIMERO',
+                      title: 'POR PREPARAR',
                       count: cooking.length,
                       empty: 'Sin pedidos por preparar.',
                       grid: true,

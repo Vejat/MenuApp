@@ -5,7 +5,7 @@ export async function listOrders(database, visitId, { includePaid = false, assig
   const { rows } = await database.query(
     `SELECT orders.id, orders.visit_id AS "visitId", label AS "table", orders.status, total::float8 AS total,
       orders.created_by AS "createdBy", visit_staff_assignments.username AS "assignedWaiter",
-      lines, created_at AS "createdAt"
+      lines, created_at AS "createdAt", orders.ready_at AS "readyAt"
      FROM orders JOIN visits ON visits.id = orders.visit_id
      JOIN dining_tables ON dining_tables.id = visits.table_id
      LEFT JOIN visit_staff_assignments ON visit_staff_assignments.visit_id = visits.id

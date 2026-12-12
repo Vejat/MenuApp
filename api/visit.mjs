@@ -66,6 +66,7 @@ export async function visitSummary(database, visitId, assignedTo = null) {
   const { rows } = await database.query(
     `SELECT visits.id, table_id AS "tableId", label, visits.status, discount_code AS code, discount_percent AS percent,
       bill_method AS method, review, waiter_calls.id AS "callId",
+      waiter_calls.requested_at AS "callAt", visits.bill_requested_at AS "billAt",
       visit_staff_assignments.username AS "assignedWaiter",
       COALESCE(SUM(orders.total), 0)::float8 AS subtotal, COUNT(orders.id)::integer AS "orderCount",
       (COUNT(orders.id) FILTER (WHERE orders.status <> 'delivered'))::integer AS "pendingDelivery"

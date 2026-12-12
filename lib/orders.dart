@@ -719,18 +719,9 @@ class _OrdersPageState extends State<OrdersPage> {
 }
 
 class ServiceQueuePage extends StatefulWidget {
-  const ServiceQueuePage({
-    super.key,
-    required this.api,
-    required this.role,
-    this.embedded = false,
-  });
+  const ServiceQueuePage({super.key, required this.api, required this.role});
   final Api api;
   final String role;
-
-  /// Inicio del garzón: solo las tareas pendientes, sin página propia.
-  final bool embedded;
-
   @override
   State<ServiceQueuePage> createState() => _ServiceQueuePageState();
 }
@@ -759,208 +750,95 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
     }
   }
 
-  (
-    List<Map<String, dynamic>>,
-    List<Map<String, dynamic>>,
-    List<Map<String, dynamic>>,
-  )
-  _split(Map<String, dynamic> data) {
-    final orders = (data['orders'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-    final visits = (data['visits'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-    DateTime readyAt(Map<String, dynamic> order) => DateTime.parse(
-      order['readyAt'] as String? ?? order['createdAt'] as String,
-    );
-    return (
-      orders.where((order) => order['status'] == 'ready').toList()
-        ..sort((a, b) => readyAt(a).compareTo(readyAt(b))),
-      visits.where((visit) => visit['callId'] != null).toList(),
-      visits.where((visit) => visit['status'] == 'bill_requested').toList(),
-    );
-  }
-
-  Widget _billCard(Map<String, dynamic> visit) {
-    final colors = Theme.of(context).colorScheme;
-    final method = paymentMethods[visit['method']];
-    return Card(
-      color: Color.alphaBlend(
-        colors.warning.withValues(alpha: .10),
-        colors.surface,
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        widget.role == 'admin' ? 'Servicio · todas las mesas' : 'Servicio',
       ),
-      child: ListTile(
-        leading: Icon(Icons.receipt_long_outlined, color: colors.warning),
-        title: Text('${visit['label']} pide la cuenta'),
-        subtitle: Text(
-          [?method, clp((visit['total'] as num).toInt())].join(' · '),
-        ),
-        trailing: FilledButton.tonal(
+      actions: [
+        IconButton(
+          tooltip: 'Configuración de avisos',
           onPressed: () => Navigator.of(context).push<void>(
             MaterialPageRoute(
-              builder: (_) => OrdersPage(
+              builder: (_) => AlertSettingsPage(api: widget.api),
+            ),
+          ),
+          icon: const Icon(Icons.settings_outlined),
+        ),
+      ],
+    ),
+    body: StreamBuilder<Map<String, dynamic>>(
+      stream: updates,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text(apiMessage(snapshot.error)));
+        }
+        final data = snapshot.data;
+        if (data == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final orders = (data['orders'] as List? ?? const [])
+            .cast<Map<String, dynamic>>();
+        final visits = (data['visits'] as List? ?? const [])
+            .cast<Map<String, dynamic>>();
+        final ready =
+            orders.where((order) => order['status'] == 'ready').toList()..sort(
+              (a, b) =>
+                  DateTime.parse(
+                    a['readyAt'] as String? ?? a['createdAt'] as String,
+                  ).compareTo(
+                    DateTime.parse(
+                      b['readyAt'] as String? ?? b['createdAt'] as String,
+                    ),
+                  ),
+            );
+        final calls = visits.where((visit) => visit['callId'] != null).toList();
+        final bills = visits
+            .where((visit) => visit['status'] == 'bill_requested')
+            .toList();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _serviceOverview(ready.length, calls.length, bills.length),
+            SectionHeading('Pedidos listos para llevar · ${ready.length}'),
+            if (ready.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay pedidos listos.')),
+              ),
+            for (final order in ready) _readyCard(order),
+            SectionHeading('Llamadas de mesas · ${calls.length}'),
+            if (calls.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay llamadas pendientes.')),
+              ),
+            for (final visit in calls)
+              VisitCheckout(
+                key: ValueKey('call-${visit['callId']}'),
                 api: widget.api,
+                visit: visit,
                 staff: true,
-                account: true,
-                role: widget.role,
-                table: visit['label'] as String,
+                role: 'waiter',
+                alertsOnly: true,
               ),
-            ),
-          ),
-          child: const Text('Cobrar'),
-        ),
-      ),
-    );
-  }
-
-  Widget tasks(
-    List<Map<String, dynamic>> ready,
-    List<Map<String, dynamic>> calls,
-    List<Map<String, dynamic>> bills,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (ready.isEmpty && calls.isEmpty && bills.isEmpty)
-        Card(
-          child: ListTile(
-            leading: Icon(
-              Icons.task_alt,
-              color: Theme.of(context).colorScheme.success,
-            ),
-            title: const Text('Todo al día'),
-            subtitle: const Text(
-              'Aquí aparecen los pedidos listos, llamadas y cuentas.',
-            ),
-          ),
-        ),
-      for (final visit in calls)
-        VisitCheckout(
-          key: ValueKey('call-${visit['callId']}'),
-          api: widget.api,
-          visit: visit,
-          staff: true,
-          role: 'waiter',
-          alertsOnly: true,
-        ),
-      for (final order in ready) _readyCard(order),
-      for (final visit in bills) _billCard(visit),
-    ],
-  );
-
-  @override
-  Widget build(BuildContext context) => widget.embedded
-      ? StreamBuilder<Map<String, dynamic>>(
-          stream: updates,
-          builder: (context, snapshot) {
-            final data = snapshot.data;
-            if (data == null) {
-              return snapshot.hasError
-                  ? Text(apiMessage(snapshot.error))
-                  : const LinearProgressIndicator();
-            }
-            final (ready, calls, bills) = _split(data);
-            return tasks(ready, calls, bills);
-          },
-        )
-      : Scaffold(
-          appBar: AppBar(
-            title: Text(
-              widget.role == 'admin'
-                  ? 'Servicio · todas las mesas'
-                  : 'Servicio',
-            ),
-            actions: [
-              IconButton(
-                tooltip: 'Configuración de avisos',
-                onPressed: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => AlertSettingsPage(api: widget.api),
-                  ),
-                ),
-                icon: const Icon(Icons.settings_outlined),
+            SectionHeading('Solicitudes de cuenta · ${bills.length}'),
+            if (bills.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No hay cuentas solicitadas.')),
               ),
-            ],
-          ),
-          body: StreamBuilder<Map<String, dynamic>>(
-            stream: updates,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return Center(child: Text(apiMessage(snapshot.error)));
-              }
-              final data = snapshot.data;
-              if (data == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final orders = (data['orders'] as List? ?? const [])
-                  .cast<Map<String, dynamic>>();
-              final visits = (data['visits'] as List? ?? const [])
-                  .cast<Map<String, dynamic>>();
-              final ready =
-                  orders.where((order) => order['status'] == 'ready').toList()
-                    ..sort(
-                      (a, b) =>
-                          DateTime.parse(
-                            a['readyAt'] as String? ?? a['createdAt'] as String,
-                          ).compareTo(
-                            DateTime.parse(
-                              b['readyAt'] as String? ??
-                                  b['createdAt'] as String,
-                            ),
-                          ),
-                    );
-              final calls = visits
-                  .where((visit) => visit['callId'] != null)
-                  .toList();
-              final bills = visits
-                  .where((visit) => visit['status'] == 'bill_requested')
-                  .toList();
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _serviceOverview(ready.length, calls.length, bills.length),
-                  SectionHeading(
-                    'Pedidos listos para llevar · ${ready.length}',
-                  ),
-                  if (ready.isEmpty)
-                    const Card(
-                      child: ListTile(title: Text('No hay pedidos listos.')),
-                    ),
-                  for (final order in ready) _readyCard(order),
-                  SectionHeading('Llamadas de mesas · ${calls.length}'),
-                  if (calls.isEmpty)
-                    const Card(
-                      child: ListTile(
-                        title: Text('No hay llamadas pendientes.'),
-                      ),
-                    ),
-                  for (final visit in calls)
-                    VisitCheckout(
-                      key: ValueKey('call-${visit['callId']}'),
-                      api: widget.api,
-                      visit: visit,
-                      staff: true,
-                      role: 'waiter',
-                      alertsOnly: true,
-                    ),
-                  SectionHeading('Solicitudes de cuenta · ${bills.length}'),
-                  if (bills.isEmpty)
-                    const Card(
-                      child: ListTile(
-                        title: Text('No hay cuentas solicitadas.'),
-                      ),
-                    ),
-                  for (final visit in bills)
-                    VisitCheckout(
-                      key: ValueKey('bill-${visit['id']}'),
-                      api: widget.api,
-                      visit: visit,
-                      staff: true,
-                      role: 'waiter',
-                    ),
-                ],
-              );
-            },
-          ),
+            for (final visit in bills)
+              VisitCheckout(
+                key: ValueKey('bill-${visit['id']}'),
+                api: widget.api,
+                visit: visit,
+                staff: true,
+                role: 'waiter',
+              ),
+          ],
         );
+      },
+    ),
+  );
 
   Widget _serviceOverview(int ready, int calls, int bills) {
     final colors = Theme.of(context).colorScheme;

@@ -609,6 +609,9 @@ class _RestaurantPageState extends State<RestaurantPage> {
     tablesSubscription = null;
   }
 
+  bool _isMine(Map<String, dynamic> table) =>
+      table['status'] != null && table['assignedWaiter'] == staffUsername;
+
   Widget tableTile(Map<String, dynamic> table) {
     final id = table['id'] as int;
     final label = table['label'] as String;
@@ -661,6 +664,31 @@ class _RestaurantPageState extends State<RestaurantPage> {
               Icons.table_restaurant_outlined,
             ),
           };
+    void openTable() => Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => OrdersPage(
+          api: api,
+          staff: true,
+          table: label,
+          visitId: table['visitId'] as String?,
+          role: role,
+        ),
+      ),
+    );
+    final canTakeOrder =
+        role == 'waiter' &&
+        !outsideWaiterAssignment &&
+        status == 'open' &&
+        table['visitId'] is String;
+    void takeOrder() => Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => StaffOrderPage(
+          api: api,
+          visitId: table['visitId'] as String,
+          table: label,
+        ),
+      ),
+    );
     final needsAttention =
         !outsideWaiterAssignment &&
         (calls > 0 || ready > 0 || status == 'bill_requested');
@@ -677,203 +705,92 @@ class _RestaurantPageState extends State<RestaurantPage> {
           width: needsAttention ? 1.5 : 1,
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: accent.withValues(alpha: .14),
-                  foregroundColor: accent,
-                  child: Icon(icon, size: 24),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [StatusLabel(state, color: accent)],
-                      ),
-                      if (status != null && table['assignedWaiter'] is String)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 7),
-                          child: Text(
-                            'Garzón asignado · ${table['assignedWaiter']}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: colors.onSurfaceVariant),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            if (status == null)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+      child: InkWell(
+        onTap: status == null ? null : openTable,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FilledButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => run(() async {
-                            final result = await api.request(
-                              '/staff/tables/$id/open',
-                              body: {},
-                            );
-                            await refresh();
-                            if (mounted) {
-                              showQr(label, result['qrUrl'] as String);
-                            }
-                          }),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Abrir mesa'),
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: accent.withValues(alpha: .14),
+                    foregroundColor: accent,
+                    child: Icon(icon, size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          label,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [StatusLabel(state, color: accent)],
+                        ),
+                        if (status != null &&
+                            table['assignedWaiter'] is String &&
+                            table['assignedWaiter'] != staffUsername)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 7),
+                            child: Text(
+                              'Atiende ${table['assignedWaiter']}',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   if (url != null)
-                    FilledButton.tonalIcon(
+                    IconButton(
+                      tooltip: 'Ver QR de $label',
                       onPressed: busy
                           ? null
                           : () => showQr(label, url, fixed: fixedUrl != null),
                       icon: const Icon(Icons.qr_code_2),
-                      label: const Text('Ver QR'),
                     ),
                 ],
-              )
-            else ...[
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final stacked = constraints.maxWidth < 390;
-                  Widget actionContent(IconData icon, String text) => stacked
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(icon, size: 16),
-                            const SizedBox(height: 2),
-                            Text(text, maxLines: 1),
-                          ],
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(icon, size: 16),
-                            const SizedBox(width: 4),
-                            Flexible(child: Text(text, maxLines: 1)),
-                          ],
-                        );
-                  final style = ButtonStyle(
-                    minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
-                    visualDensity: VisualDensity.compact,
-                    padding: const WidgetStatePropertyAll(
-                      EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                    ),
-                    textStyle: WidgetStatePropertyAll(
-                      TextStyle(
-                        fontSize: stacked ? 10 : 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  );
-
-                  return Row(
-                    children: [
-                      if (url != null) ...[
-                        Expanded(
-                          child: OutlinedButton(
-                            style: style,
-                            onPressed: busy
-                                ? null
-                                : () => showQr(
-                                    label,
-                                    url,
-                                    fixed: fixedUrl != null,
-                                  ),
-                            child: actionContent(Icons.qr_code_2, 'Ver QR'),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                      Expanded(
-                        child: TextButton(
-                          style: style,
-                          onPressed: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => OrdersPage(
-                                api: api,
-                                staff: true,
-                                table: label,
-                                visitId: table['visitId'] as String?,
-                                role: role,
-                              ),
-                            ),
-                          ),
-                          child: actionContent(
-                            Icons.receipt_long_outlined,
-                            'Ver pedidos',
-                          ),
-                        ),
-                      ),
-                      if (role == 'waiter' &&
-                          !outsideWaiterAssignment &&
-                          status == 'open' &&
-                          table['visitId'] is String) ...[
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: FilledButton.tonal(
-                            style: style,
-                            onPressed: () => Navigator.of(context).push<bool>(
-                              MaterialPageRoute(
-                                builder: (_) => StaffOrderPage(
-                                  api: api,
-                                  visitId: table['visitId'] as String,
-                                  table: label,
-                                ),
-                              ),
-                            ),
-                            child: actionContent(
-                              Icons.add_shopping_cart_outlined,
-                              'Tomar pedido',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  );
-                },
               ),
+              const SizedBox(height: 14),
+              if (status == null)
+                FilledButton.icon(
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          final result = await api.request(
+                            '/staff/tables/$id/open',
+                            body: {},
+                          );
+                          await refresh();
+                          if (mounted) {
+                            showQr(label, result['qrUrl'] as String);
+                          }
+                        }),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Abrir mesa'),
+                )
+              else if (canTakeOrder)
+                FilledButton.tonalIcon(
+                  onPressed: takeOrder,
+                  icon: const Icon(Icons.add_shopping_cart_outlined),
+                  label: const Text('Tomar pedido'),
+                ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
-
-  Widget _accountsCard() => PanelActionCard(
-    icon: Icons.account_balance_wallet_outlined,
-    title: 'Cuentas',
-    subtitle: 'Solicitudes de cuenta',
-    count: billCount,
-    highlightCount: true,
-    onTap: () => Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) =>
-            OrdersPage(api: api, staff: true, account: true, role: role),
-      ),
-    ),
-  );
 
   Widget _alertEntry({
     required IconData icon,
@@ -999,37 +916,80 @@ class _RestaurantPageState extends State<RestaurantPage> {
                   ),
                 ),
               ] else if (role == 'waiter') ...[
-                PanelActionCard(
-                  icon: Icons.table_restaurant_outlined,
-                  title: 'Mesas',
-                  subtitle:
-                      '${tables.where((table) => table['status'] != null).length} de ${tables.length} mesas ocupadas',
-                  onTap: busy ? null : startTables,
+                // Lo urgente se resuelve aquí mismo; las mesas quedan debajo.
+                Text(
+                  'Por atender',
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                PanelActionCard(
-                  icon: Icons.support_agent,
-                  title: 'Solicitudes de cocina',
-                  subtitle: 'Solicitudes de apoyo y productos agotados',
-                  count: kitchenAlertCount,
-                  highlightCount: true,
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => KitchenRequestsPage(api: api),
+                const SizedBox(height: 8),
+                ServiceQueuePage(api: api, role: role!, embedded: true),
+                if (kitchenAlertCount > 0)
+                  PanelActionCard(
+                    icon: Icons.support_agent,
+                    title: 'Cocina necesita apoyo',
+                    subtitle: 'Solicitudes de apoyo y productos agotados',
+                    count: kitchenAlertCount,
+                    highlightCount: true,
+                    onTap: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => KitchenRequestsPage(api: api),
+                      ),
                     ),
                   ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Mis mesas',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : startTables,
+                      child: const Text('Ver todas'),
+                    ),
+                  ],
                 ),
-                _accountsCard(),
-                PanelActionCard(
-                  icon: Icons.notifications_active_outlined,
-                  title: 'Servicio',
-                  subtitle: 'Pedidos listos, llamadas y cuentas solicitadas',
-                  count: serviceAlertCount,
-                  highlightCount: true,
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => ServiceQueuePage(api: api, role: role!),
+                const SizedBox(height: 8),
+                if (!tables.any(_isMine))
+                  const Card(
+                    child: ListTile(
+                      title: Text('Aún no tienes mesas asignadas.'),
+                      subtitle: Text(
+                        'Toca «Ver todas» para abrir una mesa libre.',
+                      ),
                     ),
                   ),
+                ...tables.where(_isMine).map(tableTile),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => OrdersPage(
+                            api: api,
+                            staff: true,
+                            account: true,
+                            role: role,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(Icons.account_balance_wallet_outlined),
+                      label: const Text('Cuentas'),
+                    ),
+                    if (kitchenAlertCount == 0)
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => KitchenRequestsPage(api: api),
+                          ),
+                        ),
+                        icon: const Icon(Icons.support_agent),
+                        label: const Text('Solicitudes de cocina'),
+                      ),
+                  ],
                 ),
               ] else if (role == 'cashier') ...[
                 PanelActionCard(

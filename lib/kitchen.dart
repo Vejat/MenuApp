@@ -997,7 +997,7 @@ class _KitchenPageState extends State<KitchenPage> {
           if (customerNotes.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              'INDICACIÓN DEL CLIENTE · $customerNotes',
+              'INDICACIÓN · $customerNotes',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.error,
                 fontSize: 15,

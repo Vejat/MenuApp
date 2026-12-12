@@ -1106,7 +1106,7 @@ async function route(request, response) {
     const { role } = await staffAccount(request);
     if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede consultar la carta para tomar pedidos.');
     const { rows } = await database.query(
-      'SELECT id, name, category, price, allergens FROM products WHERE available ORDER BY category, name, id',
+      `SELECT id, name, category, price, allergens, description, ${productPhoto} FROM products WHERE available ORDER BY category, name, id`,
     );
     return { products: rows };
   }
@@ -1114,7 +1114,7 @@ async function route(request, response) {
   if (method === 'POST' && staffOrderRoute) {
     const { username, role } = await staffAccount(request);
     if (!['admin', 'waiter'].includes(role)) throw new ApiError(403, 'Solo servicio puede ingresar pedidos en una mesa.');
-    const order = await confirmStaffOrder(database, username, staffOrderRoute[1], await readBody(request));
+    const order = await confirmStaffOrder(database, username, staffOrderRoute[1], await readBody(request, 65536));
     notifyOrders(order.visitId);
     notifyStaff('new_order', {
       id: order.id,

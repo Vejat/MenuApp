@@ -57,7 +57,7 @@ class StaffOrderPage extends StatefulWidget {
 class _StaffOrderPageState extends State<StaffOrderPage> {
   late Future<List<Product>> products = loadProducts();
   final quantities = <int, int>{};
-  String? category;
+  final notes = <int, String>{};
   bool sending = false;
   bool refreshCatalogRequired = false;
   String? error;
@@ -85,12 +85,74 @@ class _StaffOrderPageState extends State<StaffOrderPage> {
     setState(() {
       if (next <= 0) {
         quantities.remove(id);
+        notes.remove(id);
       } else {
         quantities[id] = next;
       }
       requestKey = _newRequestKey();
       error = null;
     });
+  }
+
+  Future<void> openDish(Product product) async {
+    if (sending) return;
+    final id = product['id'] as int;
+    final choice = await showModalBottomSheet<DishChoice>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => DishSheet(
+        product: product,
+        quantity: quantities[id] ?? 0,
+        note: notes[id] ?? '',
+      ),
+    );
+    if (choice == null || !mounted) return;
+    changeQuantity(id, choice.quantity - (quantities[id] ?? 0));
+    setState(() {
+      if (choice.note.isEmpty || !quantities.containsKey(id)) {
+        notes.remove(id);
+      } else {
+        notes[id] = choice.note;
+      }
+      requestKey = _newRequestKey();
+    });
+  }
+
+  Widget stepper(Product product) {
+    final id = product['id'] as int;
+    final quantity = quantities[id] ?? 0;
+    if (quantity == 0) {
+      return IconButton.filledTonal(
+        tooltip: 'Agregar ${product['name']}',
+        onPressed: sending ? null : () => changeQuantity(id, 1),
+        icon: const Icon(Icons.add),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton.filledTonal(
+          tooltip: 'Quitar uno',
+          onPressed: sending ? null : () => changeQuantity(id, -1),
+          icon: const Icon(Icons.remove),
+        ),
+        SizedBox(
+          width: 28,
+          child: Text(
+            '$quantity',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+        ),
+        IconButton.filled(
+          tooltip: 'Agregar uno',
+          onPressed: sending ? null : () => changeQuantity(id, 1),
+          icon: const Icon(Icons.add),
+        ),
+      ],
+    );
   }
 
   Future<void> submit(List<Product> all) async {
@@ -114,6 +176,7 @@ class _StaffOrderPageState extends State<StaffOrderPage> {
                     (all.firstWhere((item) => item['id'] == entry.key)['price']
                             as num)
                         .toInt(),
+                if (notes[entry.key] case final note?) 'customerNotes': note,
               },
           ],
         },
@@ -161,12 +224,6 @@ class _StaffOrderPageState extends State<StaffOrderPage> {
         if (all == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        final categories =
-            all.map((item) => item['category'] as String).toSet().toList()
-              ..sort();
-        final shown = all.where(
-          (item) => category == null || item['category'] == category,
-        );
         final total = all.fold<int>(
           0,
           (sum, item) =>
@@ -176,118 +233,15 @@ class _StaffOrderPageState extends State<StaffOrderPage> {
         );
         return Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Carta disponible',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-            ),
-            SizedBox(
-              height: 48,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: ChoiceChip(
-                      label: const Text('Todo'),
-                      selected: category == null,
-                      onSelected: (_) => setState(() => category = null),
-                    ),
-                  ),
-                  for (final item in categories)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: ChoiceChip(
-                        label: Text(item),
-                        selected: category == item,
-                        onSelected: (_) => setState(() => category = item),
-                      ),
-                    ),
-                ],
-              ),
-            ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                children: [
-                  if (shown.isEmpty)
-                    const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text('No hay productos disponibles.'),
-                      ),
+              child: all.isEmpty
+                  ? const Center(child: Text('No hay productos disponibles.'))
+                  : GuestMenu(
+                      products: all,
+                      header: const [],
+                      onOpen: openDish,
+                      controls: stepper,
                     ),
-                  for (final product in shown)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    product['name'] as String,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    clp((product['price'] as num).toInt()),
-                                    style: TextStyle(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .price,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  if ((product['allergens'] as String? ?? '')
-                                      .isNotEmpty)
-                                    Text(
-                                      'Alérgenos: ${product['allergens']}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () =>
-                                  changeQuantity(product['id'] as int, -1),
-                              icon: const Icon(Icons.remove_circle_outline),
-                              tooltip: 'Quitar uno',
-                            ),
-                            SizedBox(
-                              width: 24,
-                              child: Text(
-                                '${quantities[product['id']] ?? 0}',
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: () =>
-                                  changeQuantity(product['id'] as int, 1),
-                              icon: const Icon(Icons.add_circle_outline),
-                              tooltip: 'Agregar uno',
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
             ),
             if (error != null)
               Padding(
@@ -328,10 +282,13 @@ class _StaffOrderPageState extends State<StaffOrderPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '${quantities.values.fold<int>(0, (sum, q) => sum + q)} productos',
-                            style: Theme.of(context).textTheme.labelLarge,
-                          ),
+                          Text(switch (quantities.values.fold<int>(
+                            0,
+                            (sum, q) => sum + q,
+                          )) {
+                            1 => '1 producto',
+                            final count => '$count productos',
+                          }, style: Theme.of(context).textTheme.labelLarge),
                           Text(
                             clp(total),
                             style: Theme.of(context).textTheme.titleLarge,
@@ -762,9 +719,17 @@ class _OrdersPageState extends State<OrdersPage> {
 }
 
 class ServiceQueuePage extends StatefulWidget {
-  const ServiceQueuePage({super.key, required this.api, required this.role});
+  const ServiceQueuePage({
+    super.key,
+    required this.api,
+    required this.role,
+    this.embedded = false,
+  });
   final Api api;
   final String role;
+
+  /// Inicio del garzón: solo las tareas pendientes, sin página propia.
+  final bool embedded;
 
   @override
   State<ServiceQueuePage> createState() => _ServiceQueuePageState();
@@ -794,95 +759,208 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.role == 'admin' ? 'Servicio · todas las mesas' : 'Servicio',
+  (
+    List<Map<String, dynamic>>,
+    List<Map<String, dynamic>>,
+    List<Map<String, dynamic>>,
+  )
+  _split(Map<String, dynamic> data) {
+    final orders = (data['orders'] as List? ?? const [])
+        .cast<Map<String, dynamic>>();
+    final visits = (data['visits'] as List? ?? const [])
+        .cast<Map<String, dynamic>>();
+    DateTime readyAt(Map<String, dynamic> order) => DateTime.parse(
+      order['readyAt'] as String? ?? order['createdAt'] as String,
+    );
+    return (
+      orders.where((order) => order['status'] == 'ready').toList()
+        ..sort((a, b) => readyAt(a).compareTo(readyAt(b))),
+      visits.where((visit) => visit['callId'] != null).toList(),
+      visits.where((visit) => visit['status'] == 'bill_requested').toList(),
+    );
+  }
+
+  Widget _billCard(Map<String, dynamic> visit) {
+    final colors = Theme.of(context).colorScheme;
+    final method = paymentMethods[visit['method']];
+    return Card(
+      color: Color.alphaBlend(
+        colors.warning.withValues(alpha: .10),
+        colors.surface,
       ),
-      actions: [
-        IconButton(
-          tooltip: 'Configuración de avisos',
+      child: ListTile(
+        leading: Icon(Icons.receipt_long_outlined, color: colors.warning),
+        title: Text('${visit['label']} pide la cuenta'),
+        subtitle: Text(
+          [?method, clp((visit['total'] as num).toInt())].join(' · '),
+        ),
+        trailing: FilledButton.tonal(
           onPressed: () => Navigator.of(context).push<void>(
             MaterialPageRoute(
-              builder: (_) => AlertSettingsPage(api: widget.api),
+              builder: (_) => OrdersPage(
+                api: widget.api,
+                staff: true,
+                account: true,
+                role: widget.role,
+                table: visit['label'] as String,
+              ),
             ),
           ),
-          icon: const Icon(Icons.settings_outlined),
+          child: const Text('Cobrar'),
         ),
-      ],
-    ),
-    body: StreamBuilder<Map<String, dynamic>>(
-      stream: updates,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return Center(child: Text(apiMessage(snapshot.error)));
-        }
-        final data = snapshot.data;
-        if (data == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final orders = (data['orders'] as List? ?? const [])
-            .cast<Map<String, dynamic>>();
-        final visits = (data['visits'] as List? ?? const [])
-            .cast<Map<String, dynamic>>();
-        final ready =
-            orders.where((order) => order['status'] == 'ready').toList()..sort(
-              (a, b) =>
-                  DateTime.parse(
-                    a['readyAt'] as String? ?? a['createdAt'] as String,
-                  ).compareTo(
-                    DateTime.parse(
-                      b['readyAt'] as String? ?? b['createdAt'] as String,
-                    ),
-                  ),
-            );
-        final calls = visits.where((visit) => visit['callId'] != null).toList();
-        final bills = visits
-            .where((visit) => visit['status'] == 'bill_requested')
-            .toList();
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _serviceOverview(ready.length, calls.length, bills.length),
-            SectionHeading('Pedidos listos para llevar · ${ready.length}'),
-            if (ready.isEmpty)
-              const Card(
-                child: ListTile(title: Text('No hay pedidos listos.')),
-              ),
-            for (final order in ready) _readyCard(order),
-            SectionHeading('Llamadas de mesas · ${calls.length}'),
-            if (calls.isEmpty)
-              const Card(
-                child: ListTile(title: Text('No hay llamadas pendientes.')),
-              ),
-            for (final visit in calls)
-              VisitCheckout(
-                key: ValueKey('call-${visit['callId']}'),
-                api: widget.api,
-                visit: visit,
-                staff: true,
-                role: 'waiter',
-                alertsOnly: true,
-              ),
-            SectionHeading('Solicitudes de cuenta · ${bills.length}'),
-            if (bills.isEmpty)
-              const Card(
-                child: ListTile(title: Text('No hay cuentas solicitadas.')),
-              ),
-            for (final visit in bills)
-              VisitCheckout(
-                key: ValueKey('bill-${visit['id']}'),
-                api: widget.api,
-                visit: visit,
-                staff: true,
-                role: 'waiter',
-              ),
-          ],
-        );
-      },
-    ),
+      ),
+    );
+  }
+
+  Widget tasks(
+    List<Map<String, dynamic>> ready,
+    List<Map<String, dynamic>> calls,
+    List<Map<String, dynamic>> bills,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (ready.isEmpty && calls.isEmpty && bills.isEmpty)
+        Card(
+          child: ListTile(
+            leading: Icon(
+              Icons.task_alt,
+              color: Theme.of(context).colorScheme.success,
+            ),
+            title: const Text('Todo al día'),
+            subtitle: const Text(
+              'Aquí aparecen los pedidos listos, llamadas y cuentas.',
+            ),
+          ),
+        ),
+      for (final visit in calls)
+        VisitCheckout(
+          key: ValueKey('call-${visit['callId']}'),
+          api: widget.api,
+          visit: visit,
+          staff: true,
+          role: 'waiter',
+          alertsOnly: true,
+        ),
+      for (final order in ready) _readyCard(order),
+      for (final visit in bills) _billCard(visit),
+    ],
   );
+
+  @override
+  Widget build(BuildContext context) => widget.embedded
+      ? StreamBuilder<Map<String, dynamic>>(
+          stream: updates,
+          builder: (context, snapshot) {
+            final data = snapshot.data;
+            if (data == null) {
+              return snapshot.hasError
+                  ? Text(apiMessage(snapshot.error))
+                  : const LinearProgressIndicator();
+            }
+            final (ready, calls, bills) = _split(data);
+            return tasks(ready, calls, bills);
+          },
+        )
+      : Scaffold(
+          appBar: AppBar(
+            title: Text(
+              widget.role == 'admin'
+                  ? 'Servicio · todas las mesas'
+                  : 'Servicio',
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Configuración de avisos',
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => AlertSettingsPage(api: widget.api),
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+              ),
+            ],
+          ),
+          body: StreamBuilder<Map<String, dynamic>>(
+            stream: updates,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(child: Text(apiMessage(snapshot.error)));
+              }
+              final data = snapshot.data;
+              if (data == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final orders = (data['orders'] as List? ?? const [])
+                  .cast<Map<String, dynamic>>();
+              final visits = (data['visits'] as List? ?? const [])
+                  .cast<Map<String, dynamic>>();
+              final ready =
+                  orders.where((order) => order['status'] == 'ready').toList()
+                    ..sort(
+                      (a, b) =>
+                          DateTime.parse(
+                            a['readyAt'] as String? ?? a['createdAt'] as String,
+                          ).compareTo(
+                            DateTime.parse(
+                              b['readyAt'] as String? ??
+                                  b['createdAt'] as String,
+                            ),
+                          ),
+                    );
+              final calls = visits
+                  .where((visit) => visit['callId'] != null)
+                  .toList();
+              final bills = visits
+                  .where((visit) => visit['status'] == 'bill_requested')
+                  .toList();
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _serviceOverview(ready.length, calls.length, bills.length),
+                  SectionHeading(
+                    'Pedidos listos para llevar · ${ready.length}',
+                  ),
+                  if (ready.isEmpty)
+                    const Card(
+                      child: ListTile(title: Text('No hay pedidos listos.')),
+                    ),
+                  for (final order in ready) _readyCard(order),
+                  SectionHeading('Llamadas de mesas · ${calls.length}'),
+                  if (calls.isEmpty)
+                    const Card(
+                      child: ListTile(
+                        title: Text('No hay llamadas pendientes.'),
+                      ),
+                    ),
+                  for (final visit in calls)
+                    VisitCheckout(
+                      key: ValueKey('call-${visit['callId']}'),
+                      api: widget.api,
+                      visit: visit,
+                      staff: true,
+                      role: 'waiter',
+                      alertsOnly: true,
+                    ),
+                  SectionHeading('Solicitudes de cuenta · ${bills.length}'),
+                  if (bills.isEmpty)
+                    const Card(
+                      child: ListTile(
+                        title: Text('No hay cuentas solicitadas.'),
+                      ),
+                    ),
+                  for (final visit in bills)
+                    VisitCheckout(
+                      key: ValueKey('bill-${visit['id']}'),
+                      api: widget.api,
+                      visit: visit,
+                      staff: true,
+                      role: 'waiter',
+                    ),
+                ],
+              );
+            },
+          ),
+        );
 
   Widget _serviceOverview(int ready, int calls, int bills) {
     final colors = Theme.of(context).colorScheme;
@@ -1015,7 +1093,9 @@ class _ServiceQueuePageState extends State<ServiceQueuePage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'ENTREGA A · ${order['assignedWaiter']}',
+                        widget.role == 'waiter'
+                            ? 'LLÉVALO A ${order['table']}'.toUpperCase()
+                            : 'ENTREGA A · ${order['assignedWaiter']}',
                         style: TextStyle(
                           color: colors.success,
                           fontWeight: FontWeight.w800,

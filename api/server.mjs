@@ -714,7 +714,7 @@ async function route(request, response) {
     if (before !== null && !uuidPattern.test(before)) throw new ApiError(400, 'Página de historial inválida.');
     const pageSize = 30;
     const { rows } = await database.query(
-      `SELECT visits.id, label, bill_total::float8 AS total, bill_method AS method, paid_at AS "paidAt"
+      `SELECT visits.id, label, bill_total::float8 AS total, bill_method AS method, paid_at AS "paidAt", paid_by AS "paidBy"
        FROM visits JOIN dining_tables ON dining_tables.id = visits.table_id
        WHERE paid_at IS NOT NULL AND ($1::uuid IS NULL OR (paid_at, visits.id) <
          (SELECT paid_at, id FROM visits WHERE id = $1 AND paid_at IS NOT NULL))

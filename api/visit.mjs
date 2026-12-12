@@ -158,17 +158,23 @@ export function staffVisitAction(database, visitId, action, body, username) {
         return { id: visitId, table: visit.label, actor: username };
       case 'pay':
         if (visit.status === 'paid' && body.total === Number(visit.bill_total) && body.method === visit.bill_method) break;
-        if (visit.status !== 'bill_requested' || body.total !== Number(visit.bill_total) ||
-            body.method !== visit.bill_method) throw new ApiError(409, 'La cuenta cambió. Revisa el total y el método.');
+        if (typeof body.method !== 'string' || !Object.hasOwn(methods, body.method)) {
+          throw new ApiError(400, 'Elige un método de pago.');
+        }
+        if (!['open', 'bill_requested'].includes(visit.status)) throw new ApiError(409, 'La cuenta cambió. Revisa el total y el método.');
+        const [current] = await visitSummary(client, visitId);
+        if (!current?.orderCount) throw new ApiError(409, 'La mesa aún no tiene pedidos.');
+        if (body.total !== Number(current.total)) throw new ApiError(409, 'La cuenta cambió. Revisa el total y el método.');
         const pending = await client.query(
           "SELECT 1 FROM orders WHERE visit_id = $1 AND status <> 'delivered' LIMIT 1", [visitId],
         );
         if (pending.rowCount) throw new ApiError(409, 'Marca los pedidos como entregados para confirmar el pago.');
         await client.query(
-          "UPDATE visits SET status = 'closed', paid_at = now(), paid_by = $2 WHERE id = $1",
-          [visitId, username],
+          `UPDATE visits SET status = 'closed', paid_at = now(), paid_by = $2, bill_method = $3, bill_total = $4
+           WHERE id = $1`,
+          [visitId, username, body.method, current.total],
         );
-        return { id: visitId, table: visit.label, total: Number(visit.bill_total), method: visit.bill_method, actor: username };
+        return { id: visitId, table: visit.label, total: Number(current.total), method: body.method, actor: username };
     }
   });
 }

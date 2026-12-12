@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'api.dart';
 import 'cashier_analytics.dart';
+import 'cashier_home.dart';
 import 'discounts.dart';
 import 'night_theme.dart';
 import 'orders.dart';
@@ -820,6 +821,8 @@ class _RestaurantPageState extends State<RestaurantPage> {
           alerts: kitchenAlertCount,
           onLogout: busy ? null : () => run(logout),
         )
+      : role == 'cashier'
+      ? CashierHome(api: api, onLogout: busy ? null : () => run(logout))
       : Scaffold(
           appBar: AppBar(
             leading: role != null && showTables

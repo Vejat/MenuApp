@@ -780,6 +780,8 @@ async function route(request, response) {
         ) SELECT
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= today_start), 0)::float8 AS "todayTotal",
           COUNT(*) FILTER (WHERE paid_at >= today_start)::integer AS "todayCount",
+          COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= today_start - interval '7 days'
+            AND paid_at < today_start - interval '7 days' + (db_now - today_start)), 0)::float8 AS "sameDayLastWeekTotal",
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= week_start), 0)::float8 AS "weekTotal",
           COUNT(*) FILTER (WHERE paid_at >= week_start)::integer AS "weekCount",
           COALESCE(SUM(bill_total) FILTER (WHERE paid_at >= month_start), 0)::float8 AS "monthTotal",

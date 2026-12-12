@@ -1005,6 +1005,28 @@ async function route(request, response) {
     notifyOrders(null);
     return { product: stockout };
   }
+  const kitchenUndoUnavailable = /^\/staff\/kitchen\/products\/([1-9][0-9]{0,8})\/available$/.exec(path);
+  if (method === 'POST' && kitchenUndoUnavailable) {
+    const { role } = await staffAccount(request);
+    if (role !== 'kitchen') throw new ApiError(403, 'Solo cocina puede deshacer un agotado.');
+    const product = await transaction(database, async client => {
+      const { rows: removed } = await client.query(
+        `DELETE FROM kitchen_stockouts
+         WHERE product_id = $1 AND resolved_at IS NULL AND reported_at > now() - interval '5 minutes'
+         RETURNING id`,
+        [kitchenUndoUnavailable[1]],
+      );
+      if (!removed.length) throw new ApiError(409, 'Pasaron más de 5 minutos. Pide a administración que lo habilite.');
+      const { rows } = await client.query(
+        'UPDATE products SET available = true WHERE id = $1 RETURNING id, name, category',
+        [kitchenUndoUnavailable[1]],
+      );
+      return rows[0];
+    });
+    publishEvent(JSON.stringify({ type: 'catalog_changed' }), listener => listener.alerts && listener.visitId != null);
+    notifyOrders(null);
+    return { product };
+  }
   if (method === 'GET' && (path === '/staff/kitchen/stockouts' || path === '/staff/kitchen/stockouts/events')) {
     const { role } = await staffAccount(request);
     if (!['admin', 'waiter', 'kitchen'].includes(role)) throw new ApiError(403, 'Este perfil no puede revisar productos agotados.');
